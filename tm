@@ -192,11 +192,14 @@ lancer_claude() {
                 case "$KEY" in ""|o) ;; *) remote=0 ;; esac
             fi ;;
     esac
+    # Sans --name, Claude invente un nom du genre « idees-6b » (session tmux + hasard). --name impose notre nom
+    # (fenêtre + date/heure), visible dans le terminal, le sélecteur /resume et claude.ai : évite les doublons avec d'anciennes sessions mortes.
+    local label
+    label="$2 ($(date '+%d/%m %Hh%M'))"
     if (( remote )); then
-        # Nom côté claude.ai = nom de la fenêtre + date/heure : évite les doublons avec les anciennes sessions remote mortes
-        printf -v cmd '%s%s %s %q' "$CLAUDE_BIN" "${3:+ $3}" "$CLAUDE_OPTS" "$2 ($(date '+%d/%m %Hh%M'))"
+        printf -v cmd '%s%s --name %q %s %q' "$CLAUDE_BIN" "${3:+ $3}" "$label" "$CLAUDE_OPTS" "$label"
     else
-        cmd="$CLAUDE_BIN${3:+ $3}"
+        printf -v cmd '%s%s --name %q' "$CLAUDE_BIN" "${3:+ $3}" "$label"
     fi
     tmux send-keys -t "$1" "$cmd" Enter
 }
