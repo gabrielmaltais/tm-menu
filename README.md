@@ -13,6 +13,8 @@ Requis : `tmux` ≥ 3.2, `bash` ≥ 5 ; `python3` (optionnel, pour la fiche `i`)
 ## Utilisation
 `Ctrl+b m` ouvre le menu. `n` nouvelle session, `w` nouvelle fenêtre, `f` fermer, `e` renommer, `i` fiche,
 `o` réglages (Remote Control, barre d'onglets, alertes), `h` aide, Échap/`q` fermer.
-`Ctrl+b 1-9/0` saute à la fenêtre n° N (toutes sessions confondues).
+`Ctrl+b 1-9/0` saute à la fenêtre n° N (toutes sessions confondues). Après `Ctrl+b`, la barre affiche entre crochets
+la touche de chaque raccourci : `[m]` menu, `[c]` nouvelle fenêtre, `[C]` nouvelle session, `[I]` infos, `X` fermer.
+La barre est aussi cliquable (onglets, boutons, indicateur Remote, compteur d'approbations).
 
 Config : `~/.config/tm/config`. Détails techniques : voir `CLAUDE.md`.

@@ -1223,7 +1223,7 @@ alerte() {
 # Options tmux utilisées (globales) : @barre (les onglets), @appr (nb de demandes en attente).
 BARRE_OPTS=(status status-position status-interval status-style status-left status-left-length status-right status-right-length
             window-status-format window-status-current-format window-status-separator 'status-format[0]' 'status-format[1]')
-BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
+BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""
 
 # remote_badge : texte coloré de l'indicateur Remote (barre d'état)
 remote_badge() {
@@ -1234,10 +1234,15 @@ remote_badge() {
     esac
 }
 
-# barre_indic : heure (fuseau FUSEAU) et indicateur Remote
+# barre_indic : heure (fuseau FUSEAU), indicateur Remote, charge CPU / RAM du serveur
 barre_indic() {
-    local h rem
+    local h rem l1 mem col ch
     h=$(date +%H:%M); rem=$(remote_badge)
+    read -r l1 _ < /proc/loadavg
+    mem=$(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END { if (t) printf "%d", (t - a) * 100 / t }' /proc/meminfo)
+    col="colour245"; (( ${mem:-0} >= 75 )) && col="colour220"; (( ${mem:-0} >= 90 )) && col="colour196"
+    ch="CPU ${l1:-?} · RAM #[fg=$col]${mem:-?}%"
+    if [ "$BAR_CH" != "$ch" ]; then tmux set -g @charge "$ch" 2>/dev/null; BAR_CH="$ch"; fi
     if [ "$BAR_H" != "$h" ]; then tmux set -g @heure "$h" 2>/dev/null; BAR_H="$h"; fi
     if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; BAR_REM="$rem"; fi
 }
@@ -1252,8 +1257,8 @@ clic_barre() {
         remote)  action_remote
                  tmux set -g @rem "$(remote_badge)" 2>/dev/null
                  tmux display-message -c "$c" "Remote Control : $REMOTE_MODE" 2>/dev/null ;;
-        menu|fen|sess)
-                 case "$z" in fen) auto=w ;; sess) auto=n ;; *) auto="" ;; esac
+        menu|fen|sess|info|fermer)
+                 case "$z" in fen) auto=w ;; sess) auto=n ;; info) auto=i ;; fermer) auto=f ;; *) auto="" ;; esac
                  d=$(tmux display-message -c "$c" -p '#{pane_current_path}' 2>/dev/null)
                  cur=$(tmux display-message -c "$c" -p '#{session_name}|#{window_index}' 2>/dev/null)
                  printf -v cmd 'env TM_AUTO=%s TM_CUR=%q %q' "$auto" "$cur" "$SCRIPT"
@@ -1280,7 +1285,8 @@ barre_appliquer() {
     if [ ! -f "$sv" ]; then        # valeurs d'origine, gardées une seule fois pour pouvoir tout remettre
         for o in "${BARRE_OPTS[@]}" base-index renumber-windows; do printf '%s\t%s\n' "$o" "$(tmux show-options -gv "$o" 2>/dev/null)"; done > "$sv"
     fi
-    f0='#[align=left]#{E:@barre}#[align=right]#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[norange]#[default] ,}#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] #[fg=colour245]#{@heure} #[default] #[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
+    local hk='#[fg=colour220]#[bold]'      # style d'une touche entre crochets (visible seulement après Ctrl+b)
+    f0='#[align=left]#{?client_prefix,#[bg=colour220]#[fg=colour232]#[bold] ^B #[default] ,}#{E:@barre}#[align=right]#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[norange]#[default] ,}#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] #{?#{e|>=:#{client_width},150},#[fg=colour245]#{@charge}  ,}#[fg=colour245]#{@heure} #[default] #[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #{?client_prefix,'"$hk"'[c]#[nobold]#[fg=colour255] ,}#[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #{?client_prefix,'"$hk"'[C]#[nobold]#[fg=colour255] ,}#[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #{?client_prefix,'"$hk"'[I]#[nobold]#[fg=colour255] ,}#[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #{?client_prefix,#[fg=colour220][m]#[fg=colour255] ,}#[norange]#[default] '
     tmux set -g status on
     tmux set -g status-position top
     tmux set -g status-interval 3
@@ -1289,9 +1295,15 @@ barre_appliquer() {
     tmux set -g status-right ''
     tmux set -g 'status-format[0]' "$f0"
     tmux set -gu 'status-format[1]'
+    # Ctrl+b c / C / I / X : mêmes actions que les boutons (popup du menu qui lance directement l'action)
+    # (display-popup n'expanse pas les formats : on passe par run-shell, qui les expanse, puis par le même code que les clics)
+    for o in "c|fen" "C|sess" "I|info" "X|fermer"; do
+        printf -v cmd '%q --clic %s #{client_name}' "$SCRIPT" "${o#*|}"
+        tmux bind-key "${o%%|*}" run-shell -b "$cmd" 2>/dev/null
+    done
     printf -v cmd '%q --clic #{mouse_status_range} #{client_name}' "$SCRIPT"
     tmux bind-key -n MouseDown1Status run-shell -b "$cmd"
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""
 }
 
 barre_retirer() {
@@ -1305,22 +1317,24 @@ barre_retirer() {
     fi
     for d in 1 2 3 4 5 6 7 8 9 0; do tmux bind-key "$d" select-window -t ":=$d" 2>/dev/null; done    # raccourcis d'origine
     tmux bind-key -n MouseDown1Status select-window -t= 2>/dev/null
+    tmux bind-key c new-window 2>/dev/null; tmux unbind-key C 2>/dev/null; tmux unbind-key I 2>/dev/null; tmux unbind-key X 2>/dev/null   # raccourcis d'origine
     tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null; tmux set -gu @appr_cible 2>/dev/null
-    tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null
+    tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null; tmux set -gu @charge 2>/dev/null
     for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
     for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
         tmux set -wu -t "=$w" @etat 2>/dev/null; tmux set -wu -t "=$w" @num 2>/dev/null
     done
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""
 }
 
 # barre_maj : lit le tableau global ROWS ("session|index|fenêtre|état|id") ; construit @barre, @appr et Ctrl+b 1-9/0
 barre_maj() {
-    local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt premier=""
+    local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt premier="" num
     local -a TG=()
     for r in "${ROWS[@]}"; do
         IFS='|' read -r s i w et id <<< "$r"
         gn=$(( gn + 1 )); TG[$gn]="$s:$i"; (( gn <= 10 )) && keys+="$gn=$s:$i;"
+        num="$gn"; (( gn <= 10 )) && num="#{?client_prefix,[$(( gn % 10 ))],$gn}"      # Ctrl+b enfoncé : on voit la touche à presser
         w=${w//[,\}\{]/_}; w=${w//#/##}                      # ces caractères casseraient le format tmux
         case "$et" in
             travaille) sym="●"; ci="colour220"; ca="colour220" ;;   # jaune
@@ -1329,11 +1343,11 @@ barre_maj() {
         esac
         if [ "$et" = approbation ]; then
             napp=$(( napp + 1 )); [ -n "$premier" ] || premier="$s:$i"
-            ina="#[bg=colour160]#[fg=colour231]#[bold] $gn #[bg=colour124]#[nobold] ⚠ $w "
-            act="#[bg=colour196]#[fg=colour231]#[bold] $gn #[bg=colour160] ⚠ $w "
+            ina="#[bg=colour160]#[fg=colour231]#[bold] $num #[bg=colour124]#[nobold] ⚠ $w "
+            act="#[bg=colour196]#[fg=colour231]#[bold] $num #[bg=colour160] ⚠ $w "
         else
-            ina="#[bg=colour239]#[fg=colour255]#[bold] $gn #[bg=colour237]#[fg=colour252]#[nobold] $w #[fg=$ci]$sym "
-            act="#[bg=colour255]#[fg=colour25]#[bold] $gn #[bg=colour25]#[fg=colour255] $w #[fg=$ca]$sym "
+            ina="#[bg=colour239]#[fg=colour255]#[bold] $num #[bg=colour237]#[fg=colour252]#[nobold] $w #[fg=$ci]$sym "
+            act="#[bg=colour255]#[fg=colour25]#[bold] $num #[bg=colour25]#[fg=colour255] $w #[fg=$ca]$sym "
         fi
         if [ -n "$prev" ]; then
             if [ "$prev" = "$s" ]; then strip+='#[fg=colour241]│#[default]'; else strip+='#[fg=colour245] ┃ #[default]'; fi
@@ -1484,7 +1498,12 @@ while true; do
     # Ouvert depuis un bouton de la barre (« + fenêtre » / « + session ») : on lance directement l'action
     if [ -n "$TM_AUTO" ]; then
         auto="$TM_AUTO"; TM_AUTO=""
-        case "$auto" in w) action_nouvelle_fenetre ;; n) action_nouvelle_session ;; esac
+        case "$auto" in
+            w) action_nouvelle_fenetre ;;
+            n) action_nouvelle_session ;;
+            i) action_infos; printf '\e[2J\e[H\e[?25h'; exit 0 ;;      # fiche seule, puis on referme le popup
+            f) MODE=fermer ;;
+        esac
         printf '\e[2J'
     fi
 
