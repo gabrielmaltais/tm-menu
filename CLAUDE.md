@@ -67,3 +67,23 @@ Détacher le client interne avec `tmux detach-client -t <client>` (boucle sur `l
 - Nom Remote Control = `<fenêtre> (JJ/MM HHhMM)` (les noms tmux restent sans date). Avant : `tm.avant-date`.
 - Sauvegardes : `/usr/local/bin/tm.avant-v2` (avant ces ajouts), `tm.bak`.
 - Touche `m` : mode Remote Control `toujours` / `jamais` / `demander` (cycle), sauvegardé dans `REMOTE_MODE` de la config. `r` (rouvrir) ne pose jamais la question. Avant : `tm.avant-remote`.
+- **Menu simplifié + sous-menus** : panneau principal = ↵ n w / f e r / o h q. `f` = tableau Fermer (fenêtre 1-3, session 4-6, `g` commit+push seul, `Z` tout fermer) ;
+  `o` = Réglages (m remote, c dossier, t raccourci). `x X Z E m c t` restent actifs comme raccourcis cachés.
+- **Fermeture propre** : `tm` envoie une consigne à Claude (`send-keys`), attend la fin (« esc to interrupt »), **vérifie** (NOTES.md plus récent que le début ; `git status` propre et pas « ahead »),
+  puis `/exit` et ferme. Sinon la fenêtre reste ouverte avec un message. Notes écrites dans `<dossier du projet>/NOTES.md`. Avant : `tm.avant-fermeture`.
+  Testé avec un faux Claude seulement (nom de processus `node`) ; à valider avec le vrai Claude.
+- **Fermer** (`f`, `x` ou `X`) : le tableau reste visible, seul le panneau du bas change (mode `MODE=fermer`) ; flèches pour viser la ligne, 1-3 fenêtre / 4-6 session, `g` commit+push seul, `Z` tout fermer, Échap retour.
+- **Fuseau** : `FUSEAU=America/Toronto` dans `~/.config/tm/config` (le CT est en UTC) ; sert à l'heure du nom Remote Control. Avant : `tm.avant-menufermer`.
+- **Tableau en arbre** : ligne de session (▾, résumé : état, activité la plus récente, Claude travaille/attente) puis ses fenêtres (├ └). Toutes les lignes sont numérotées/sélectionnables.
+  Entrée sur une session = rejoindre sa fenêtre active ; `e` renomme et `f` ferme la ligne visée (session entière ou fenêtre selon la ligne). ITEMS = `session|index|fenêtre|active|attachée|activité|claude|type(S/W)`. Avant : `tm.avant-arbre`.
+- **Fiche `i`** : sur une fenêtre = tmux (session, panneau, activité), projet (git, NOTES.md), processus Claude (pid, mémoire, commande), conversation (titre, période, messages, modèle, contexte en tokens, skills/commandes, outils, permissions, Remote) lue dans le dernier `.jsonl` du dossier (python3 requis, sinon section omise) ; sur une session = résumé de ses fenêtres. Affichée dans `less`. Avant : `tm.avant-infos`.
+  Limite : plusieurs fenêtres dans le même dossier → la conversation affichée est la plus récente du dossier. Pourcentage de contexte = estimation sur 200 k (1 M si le modèle contient « 1m »).
+- **ATTENTION banc de test** : ne jamais utiliser le vrai `HOME` (le shell tmux retrouve le vrai `claude` via `~/.bashrc` et `--continue` rouvre la vraie conversation). Copier le `.jsonl` dans un `HOME` de test.
+- **Garde anti-collision Remote** : deux Claude sur la même conversation (`--continue`) = le second débranche le Remote Control du premier (« another connection took over this session »).
+  `tm` détecte (`claude_ouvert_dans`) un Claude déjà lancé dans le même dossier : l'option « continuer » est retirée (Entrée = nouvelle) et `r` (rouvrir) ne met pas `--continue`. Avant : `tm.avant-garde`.
+- **Numéros** : seules les lignes de fenêtre sont numérotées (WIDX) ; Entrée sur une ligne de session ne fait rien (message). Session = seulement pour `f` `e` `i`.
+- **Approbations** : `etat_claude` renvoie `approbation` (regex « Do you want to… », « ❯ 1. Yes », « Esc to cancel » dans les 30 dernières lignes non vides — **à valider avec le vrai Claude**).
+  Colonne CLAUDE en rouge + bandeau ⚠ sous le tableau (texte de la demande, `APPR`). La fermeture propre refuse si une approbation attend.
+- **Veille (popup)** : `tm --veille` tourne en arrière-plan (pidfile `~/.config/tm/veille.pid`, démarré par `tm`, s'arrête quand tmux meurt) ; si une fenêtre que le client ne regarde pas demande une approbation → `display-popup` (`tm --alerte s i`, Entrée = aller répondre, Échap = ignorer, touches tapées dans la 1re seconde ignorées).
+  Réglage `VEILLE=oui|non` (menu `o` puis `a`). Avant : `tm.avant-approb`.
+- **Répondre aux approbations** : menu `a` (approuver = Entrée sur « ❯ 1. Yes », refusé si cette ligne n'est pas à l'écran) / `d` (refuser = Échap), avec texte complet + confirmation ; popup `a` / `d` / ↵ / Échap. `repondre_approbation` revérifie l'état juste avant d'envoyer et contrôle que la demande a disparu. Avant : `tm.avant-reponse`.
