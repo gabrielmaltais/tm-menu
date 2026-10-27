@@ -1,2 +1,3 @@
 *.bak*
 tm.avant-*
+.claude/
