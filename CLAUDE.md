@@ -55,3 +55,15 @@ Dans un tmux séparé : `tmux -L outer new-session -d -s out -x 110 -y 30 "env -
 `tmux -L outer set -g prefix C-a` (évite le conflit de préfixe), faux `claude` dans `<tmp>/bin` + `export PATH` dans `<tmp>/home/.bash_profile`
 (les shells tmux sont des shells de login). Piloter avec `tmux -L outer send-keys` / `capture-pane -p`.
 Détacher le client interne avec `tmux detach-client -t <client>` (boucle sur `list-clients`).
+
+## v2 (2026-10-27, soir) — ajouts, testés sur banc isolé seulement
+- Config portable : `~/.config/tm/config` (`PROJETS_DIR`, surcharge `TM_PROJETS`). Absente → `tm` demande où sont les projets
+  (défaut deviné), puis installe le raccourci `Ctrl+b m`. Touche `c` pour changer. Plus aucun chemin `~/projets` en dur.
+- `n` : tableau des projets (triés par dernière conversation Claude), numéro = 1 appui sans Entrée, `i` = session « idées » (`_idees`), `n` = nouveau projet.
+  Session déjà ouverte → on la rejoint. Si une conversation existe dans le dossier : c continuer / r choisir / n nouvelle (Entrée = continuer pour une session, nouvelle pour une fenêtre).
+- `~/.config/tm/sessions` = registre « session|dossier » ; `r` rouvre celles qui ont disparu (`--continue`). `e`/`E` renomment fenêtre/session.
+- Colonnes ACTIVITÉ (âge) et CLAUDE (travaille/attente/—), rafraîchies toutes les 3 s.
+- **Non vérifié avec le vrai Claude** : détection `pane_current_command` ∈ claude|node|version, et texte « esc to interrupt » pour « travaille ».
+- Nom Remote Control = `<fenêtre> (JJ/MM HHhMM)` (les noms tmux restent sans date). Avant : `tm.avant-date`.
+- Sauvegardes : `/usr/local/bin/tm.avant-v2` (avant ces ajouts), `tm.bak`.
+- Touche `m` : mode Remote Control `toujours` / `jamais` / `demander` (cycle), sauvegardé dans `REMOTE_MODE` de la config. `r` (rouvrir) ne pose jamais la question. Avant : `tm.avant-remote`.
