@@ -1245,8 +1245,10 @@ remote_dot() {
 
 # barre_indic : heure (fuseau FUSEAU), indicateur Remote, charge CPU / RAM du serveur
 barre_indic() {
-    local h rem l1 mem col ch
+    local h rem l1 mem col ch pl
     h=$(date +%H:%M); rem=$(remote_badge)
+    pl=$(tmux show-options -gv @plus 2>/dev/null)                    # le choix « + » se referme seul après 12 s
+    [ -n "$pl" ] && (( $(date +%s) - pl > 12 )) && tmux set -gu @plus 2>/dev/null
     read -r l1 _ < /proc/loadavg
     mem=$(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END { if (t) printf "%d", (t - a) * 100 / t }' /proc/meminfo)
     col="colour245"; (( ${mem:-0} >= 75 )) && col="colour220"; (( ${mem:-0} >= 90 )) && col="colour196"
@@ -1266,7 +1268,10 @@ clic_barre() {
         remote)  action_remote
                  tmux set -g @rem "$(remote_badge)" 2>/dev/null; tmux set -g @rem_c "$(remote_dot)" 2>/dev/null
                  tmux display-message -c "$c" "Remote Control : $REMOTE_MODE" 2>/dev/null ;;
+        plus)    tmux set -g @plus "$(date +%s)" 2>/dev/null ;;            # ouvre le choix « + fenêtre / + session »
+        plusx)   tmux set -gu @plus 2>/dev/null ;;
         menu|fen|sess|info|fermer)
+                 tmux set -gu @plus 2>/dev/null
                  case "$z" in fen) auto=w ;; sess) auto=n ;; info) auto=i ;; fermer) auto=f ;; *) auto="" ;; esac
                  d=$(tmux display-message -c "$c" -p '#{pane_current_path}' 2>/dev/null)
                  cur=$(tmux display-message -c "$c" -p '#{session_name}|#{window_index}' 2>/dev/null)
@@ -1302,11 +1307,19 @@ barre_formats() {
     ctx='#[fg=colour245] #{s|'"$HOME"'|~|:pane_current_path}  #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
     # Écran étroit (téléphone, < 80 col) : ligne 1 = numéros + nom de l'onglet actif seulement ; ligne 2 = boutons courts
     # (après Ctrl+b : rappel des touches). Chaque client voit la version qui lui convient (tmux compare #{client_width}).
-    local btn hint
-    btn='#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} #[norange]#[default] ,}#[range=user|remote]#[bg=colour237]#[fg=colour252] R#{@rem_c} #[norange]#[default] #[range=user|fen]#[bg=colour238]#[fg=colour255] + fen #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + ses #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
-    hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][I]#[nobold]#[fg=colour250]info #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
+    # Écran étroit (téléphone, < thr col) : on garde le minimum.
+    #   ligne 1 = onglets ; ligne 2 = dossier + branche à gauche, « + » et « ☰ » à droite.
+    #   « + » remplace la ligne 2 par le choix [+ fenêtre] [+ session] (@plus, expire seul) ; « ☰ » ouvre le menu.
+    local mob ctxc choices plusbtn xbtn menubtn hint
+    ctxc='#[fg=colour245] #{=/-26/…:#{s|'"$HOME"'|~|:pane_current_path}} #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
+    choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  + fenêtre  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  + session  #[norange]#[default]'
+    plusbtn='#[range=user|plus]#[bg=colour238]#[fg=colour255]  +  #[norange]#[default] '
+    xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255]  ✕  #[norange]#[default] '
+    menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold]  ☰  #[norange]#[default] '
+    hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
+    mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}#[align=right]#{?client_prefix,,#{?#{@plus},$xbtn,$plusbtn}$menubtn}"
     tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c},#[align=left]#{E:@barre}#[align=right]$right}"
-    tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{?client_prefix,$hint,$btn},#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
+    tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},$mob,#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
     tmux set -g status 2
     BAR_MODE="$lvl|$thr"
 }
@@ -1361,7 +1374,7 @@ barre_retirer() {
     tmux bind-key c new-window 2>/dev/null; tmux unbind-key C 2>/dev/null; tmux unbind-key I 2>/dev/null; tmux unbind-key X 2>/dev/null   # raccourcis d'origine
     tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null; tmux set -gu @appr_cible 2>/dev/null
     tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null; tmux set -gu @charge 2>/dev/null
-    tmux set -gu @barre_c 2>/dev/null; tmux set -gu @rem_c 2>/dev/null
+    tmux set -gu @barre_c 2>/dev/null; tmux set -gu @rem_c 2>/dev/null; tmux set -gu @plus 2>/dev/null
     for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
     for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
         tmux set -wu -t "=$w" @etat 2>/dev/null; tmux set -wu -t "=$w" @num 2>/dev/null
@@ -1504,7 +1517,7 @@ barre_maj() {
             act_c="#[bg=colour255]#[fg=colour25]#[bold] $n #[bg=colour25]#[fg=colour255] $w #[fg=$ca]$sym "
         fi
         if [ -n "$prev" ]; then
-            if [ "$prev" = "$s" ]; then stripc+='#[fg=colour241]│#[default]'; else stripc+='#[fg=colour245]┃#[default]'; fi
+            if [ "$prev" = "$s" ]; then stripc+='#[fg=colour240]│#[default]'; else stripc+='#[fg=colour243]│#[default]'; fi
         fi
         prev="$s"
         stripc+="#[range=user|t$n]#{?#{==:#{window_id},$id},$act_c,$ina_c}#[default]#[norange]"
