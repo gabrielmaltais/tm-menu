@@ -47,11 +47,14 @@ if ! command -v tmux >/dev/null 2>&1; then
     exit 1
 fi
 
-trap 'printf "\e[?25h"' EXIT
+trap 'printf "\e[?25h\e[?1000l\e[?1006l"' EXIT
 trap 'exit 130' INT TERM
 
 # ---------- État global ----------
 APPR=()         # demandes d'approbation en attente : "session|index|fenêtre|texte"
+declare -gA BTNROW=()   # ligne d'écran -> touches des 3 boutons du panneau (clic de souris)
+declare -ga ROWLN=()    # ligne d'écran de chaque ligne du tableau
+BTN_C1=0
 ITEMS=()        # "session|index|nom|fenêtre_active|clients_attachés"
 CUR_S=""        # session où l'on se trouve (si lancé depuis tmux)
 CUR_I=""        # fenêtre où l'on se trouve
@@ -68,7 +71,8 @@ PAD=""
 REP=""
 
 # ---------- Utilitaires d'affichage ----------
-lg() { printf '%s\e[K\n' "$1"; }
+LN=0            # n° de la ligne d'écran en cours de dessin (sert à savoir où l'on clique)
+lg() { printf '%s\e[K\n' "$1"; LN=$(( LN + 1 )); }
 
 # rep "─" 5  -> REP = "─────"
 rep() { local s="" i; for ((i = 0; i < $2; i++)); do s+="$1"; done; REP="$s"; }
@@ -160,7 +164,9 @@ charger() {
     _vider_session
 
     CUR_S=""; CUR_I=""
-    if [ -n "$TMUX" ]; then
+    if [ -n "$TM_CUR" ]; then                       # imposé par le clic sur la barre : tmux ne sait pas quel client a cliqué
+        IFS='|' read -r CUR_S CUR_I <<< "$TM_CUR"
+    elif [ -n "$TMUX" ]; then
         IFS='|' read -r CUR_S CUR_I < <(tmux display-message -p '#{session_name}|#{window_index}' 2>/dev/null)
     fi
 }
@@ -420,6 +426,7 @@ draw() {
     rep "─" $((CW + 2)); b5="$REP"
 
     printf '\e[?25l\e[H'
+    LN=0; ROWLN=(); BTNROW=()
     lg "  ${BOLD}${CYAN}◆ Claude · tmux${RST}   ${DIM}${groupes} session(s) · ${nw} fenêtre(s) · Remote : ${REMOTE_MODE}${RST}"
 
     if (( n == 0 )); then
@@ -468,6 +475,7 @@ draw() {
             padr "$cl" $CW;  cp="$PAD"
             [ "$ty" = S ] && sp="${BOLD}${sp}${RST}"
 
+            ROWLN[$k]=$(( LN + 1 ))
             if (( k == SEL )); then
                 lg "${CYAN}${BOLD}▶${RST} ${REV}│ ${nump} │ ${sp} │ ${tp} │ ${ap} │ ${cp} │${RST}"
             else
@@ -506,10 +514,12 @@ draw() {
         acell "$VERT" 1 "Notes seules" $c1;   r1="$CELL"
         acell "$VERT" 2 "Notes + push" $c1;   r2="$CELL"
         acell "$ROUGE" 3 "Sans sauver" $c3;   r3="$CELL"
+        BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="1 2 3"
         lg "  │${r1}${r2}${r3}│"
         acell "$VERT" g "Commit+push seul" $c1;   r1="$CELL"
         acell "$ROUGE" Z "Tout fermer" $c1;       r2="$CELL"
         acell "$CYAN$BOLD" "Échap" "Retour" $c3;  r3="$CELL"
+        BTNROW[$(( LN + 1 ))]="g Z ESC"
         lg "  │${r1}${r2}${r3}│"
         rep "─" $IW
         lg "  └${REP}┘"
@@ -520,14 +530,17 @@ draw() {
         acell "$CYAN$BOLD" "↵" "Rejoindre / n°" $c1; r1="$CELL"
         acell "$VERT" n "Nouvelle session" $c1;      r2="$CELL"
         acell "$VERT" w "Nouvelle fenêtre" $c3;      r3="$CELL"
+        BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="ENTER n w"
         lg "  │${r1}${r2}${r3}│"
         acell "$ROUGE" f "Fermer…" $c1;              r1="$CELL"
         acell "$VERT" e "Renommer" $c1;              r2="$CELL"
         acell "$VERT" r "Rouvrir précédentes" $c3;   r3="$CELL"
+        BTNROW[$(( LN + 1 ))]="f e r"
         lg "  │${r1}${r2}${r3}│"
         acell "$VERT" i "Infos (fiche)" $c1;         r1="$CELL"
         acell "$VERT" o "Réglages…" $c1;             r2="$CELL"
         acell "$VERT" q "Quitter" $c3;               r3="$CELL"
+        BTNROW[$(( LN + 1 ))]="i o q"
         lg "  │${r1}${r2}${r3}│"
         rep "─" $IW
         lg "  └${REP}┘"
@@ -549,9 +562,37 @@ lire_touche() {
     (( rc )) && { KEY="q"; return; }
     if [[ "$k" == $'\e' ]]; then
         IFS= read -rsn2 -t 0.1 r
+        if [ "$r" = "[<" ]; then                     # clic de souris (mode SGR) : ESC [ < bouton ; x ; y M
+            local m="" c
+            while IFS= read -rsn1 -t 0.2 c; do m+="$c"; [[ "$c" == [Mm] ]] && break; done
+            KEY="MOUSE:$m"; return
+        fi
         k+="$r"
     fi
     KEY="$k"
+}
+
+# souris_vers_touche <bouton;x;yM> : transforme un clic en touche (KEY) ou en déplacement du curseur (SEL)
+souris_vers_touche() {
+    local m="$1" b x y k idx n cell
+    IFS=';' read -r b x y <<< "${m%[Mm]}"
+    [[ "$m" == *m ]] && { KEY="__none"; return; }                  # relâchement du bouton
+    case "$b" in 64) KEY=k; return ;; 65) KEY=j; return ;; 0) ;; *) KEY="__none"; return ;; esac    # molette = ↑ ↓
+    for k in "${!ROWLN[@]}"; do
+        if [ "${ROWLN[$k]}" = "$y" ]; then
+            if (( k == SEL )); then KEY=""; else SEL=$k; KEY="__none"; fi      # 1er clic = viser, 2e clic = ouvrir
+            return
+        fi
+    done
+    if [ -n "${BTNROW[$y]}" ]; then
+        read -r -a cell <<< "${BTNROW[$y]}"
+        if (( x >= 4 && x < 4 + BTN_C1 )); then idx=0; elif (( x < 4 + 2 * BTN_C1 )); then idx=1; else idx=2; fi
+        n="${cell[$idx]}"
+        [ "$n" = ENTER ] && n=""
+        [ "$n" = ESC ] && n=$'\e'
+        KEY="$n"; return
+    fi
+    KEY="__none"
 }
 
 confirmer() {
@@ -1182,7 +1223,43 @@ alerte() {
 # Options tmux utilisées (globales) : @barre (les onglets), @appr (nb de demandes en attente).
 BARRE_OPTS=(status status-position status-interval status-style status-left status-left-length status-right status-right-length
             window-status-format window-status-current-format window-status-separator 'status-format[0]' 'status-format[1]')
-BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
+
+# remote_badge : texte coloré de l'indicateur Remote (barre d'état)
+remote_badge() {
+    case "$REMOTE_MODE" in
+        jamais)   echo '#[fg=colour243]○ non' ;;
+        demander) echo '#[fg=colour220]◐ choix' ;;
+        *)        echo '#[fg=colour78]● oui' ;;
+    esac
+}
+
+# barre_indic : heure (fuseau FUSEAU) et indicateur Remote
+barre_indic() {
+    local h rem
+    h=$(date +%H:%M); rem=$(remote_badge)
+    if [ "$BAR_H" != "$h" ]; then tmux set -g @heure "$h" 2>/dev/null; BAR_H="$h"; fi
+    if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; BAR_REM="$rem"; fi
+}
+
+# clic_barre <zone> <client> : clic de souris sur la barre d'état
+clic_barre() {
+    local z="$1" c="$2" d tgt auto cmd cur
+    case "$z" in
+        t[0-9]*) aller_global "${z#t}" "$c" ;;
+        appr)    tgt=$(tmux show-options -gv @appr_cible 2>/dev/null)
+                 [ -n "$tgt" ] && { tmux select-window -t "=$tgt" 2>/dev/null; tmux switch-client -c "$c" -t "=${tgt%%:*}" 2>/dev/null; } ;;
+        remote)  action_remote
+                 tmux set -g @rem "$(remote_badge)" 2>/dev/null
+                 tmux display-message -c "$c" "Remote Control : $REMOTE_MODE" 2>/dev/null ;;
+        menu|fen|sess)
+                 case "$z" in fen) auto=w ;; sess) auto=n ;; *) auto="" ;; esac
+                 d=$(tmux display-message -c "$c" -p '#{pane_current_path}' 2>/dev/null)
+                 cur=$(tmux display-message -c "$c" -p '#{session_name}|#{window_index}' 2>/dev/null)
+                 printf -v cmd 'env TM_AUTO=%s TM_CUR=%q %q' "$auto" "$cur" "$SCRIPT"
+                 tmux display-popup -c "$c" -E -w 100% -h 100% -d "${d:-$HOME}" "$cmd" 2>/dev/null ;;
+    esac
+}
 
 # aller_global <n> <client> : fenêtre n° n de la liste globale (même ordre que le menu) — utilisé pour le clic de souris
 aller_global() {
@@ -1203,7 +1280,7 @@ barre_appliquer() {
     if [ ! -f "$sv" ]; then        # valeurs d'origine, gardées une seule fois pour pouvoir tout remettre
         for o in "${BARRE_OPTS[@]}" base-index renumber-windows; do printf '%s\t%s\n' "$o" "$(tmux show-options -gv "$o" 2>/dev/null)"; done > "$sv"
     fi
-    f0='#[align=left]#{E:@barre}#[align=right]#{?#{@appr},#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[default] ,}#[fg=colour244]Ctrl+b m › menu '
+    f0='#[align=left]#{E:@barre}#[align=right]#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[norange]#[default] ,}#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] #[fg=colour245]#{@heure} #[default] #[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
     tmux set -g status on
     tmux set -g status-position top
     tmux set -g status-interval 3
@@ -1214,7 +1291,7 @@ barre_appliquer() {
     tmux set -gu 'status-format[1]'
     printf -v cmd '%q --clic #{mouse_status_range} #{client_name}' "$SCRIPT"
     tmux bind-key -n MouseDown1Status run-shell -b "$cmd"
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
 }
 
 barre_retirer() {
@@ -1228,17 +1305,18 @@ barre_retirer() {
     fi
     for d in 1 2 3 4 5 6 7 8 9 0; do tmux bind-key "$d" select-window -t ":=$d" 2>/dev/null; done    # raccourcis d'origine
     tmux bind-key -n MouseDown1Status select-window -t= 2>/dev/null
-    tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null
+    tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null; tmux set -gu @appr_cible 2>/dev/null
+    tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null
     for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
     for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
         tmux set -wu -t "=$w" @etat 2>/dev/null; tmux set -wu -t "=$w" @num 2>/dev/null
     done
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""
 }
 
 # barre_maj : lit le tableau global ROWS ("session|index|fenêtre|état|id") ; construit @barre, @appr et Ctrl+b 1-9/0
 barre_maj() {
-    local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt
+    local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt premier=""
     local -a TG=()
     for r in "${ROWS[@]}"; do
         IFS='|' read -r s i w et id <<< "$r"
@@ -1250,7 +1328,7 @@ barre_maj() {
             *)         sym="○"; ci="colour243"; ca="colour110" ;;   # pas de Claude
         esac
         if [ "$et" = approbation ]; then
-            napp=$(( napp + 1 ))
+            napp=$(( napp + 1 )); [ -n "$premier" ] || premier="$s:$i"
             ina="#[bg=colour160]#[fg=colour231]#[bold] $gn #[bg=colour124]#[nobold] ⚠ $w "
             act="#[bg=colour196]#[fg=colour231]#[bold] $gn #[bg=colour160] ⚠ $w "
         else
@@ -1267,6 +1345,10 @@ barre_maj() {
     if [ "$BAR_APPR" != "$napp" ]; then      # compteur affiché à droite de la barre
         if (( napp )); then tmux set -g @appr "$napp" 2>/dev/null; else tmux set -gu @appr 2>/dev/null; fi
         BAR_APPR="$napp"
+    fi
+    if [ "$BAR_CIBLE" != "$premier" ]; then  # 1re fenêtre qui attend : cible du clic sur « ⚠ N en attente »
+        if [ -n "$premier" ]; then tmux set -g @appr_cible "$premier" 2>/dev/null; else tmux set -gu @appr_cible 2>/dev/null; fi
+        BAR_CIBLE="$premier"
     fi
     if [ "$BAR_KEYS" != "$keys" ]; then      # Ctrl+b chiffre : commandes tmux natives, remises à jour quand la liste change
         for d in 1 2 3 4 5 6 7 8 9 10; do
@@ -1341,7 +1423,7 @@ veille() {
             done
             for cle in "${!vu[@]}"; do [ -n "${now[$cle]}" ] || unset 'vu[$cle]'; done
         fi
-        (( appliquee )) && barre_maj
+        (( appliquee )) && { barre_maj; barre_indic; }
     done
 }
 
@@ -1367,7 +1449,7 @@ action_veille() {
 case "$1" in
     --veille) trap - EXIT; veille; exit 0 ;;
     --demarrer) trap - EXIT; veille_demarrer; exit 0 ;;     # sans sortie : run-shell afficherait tout ce qui est imprimé
-    --clic) trap - EXIT; case "$2" in t[0-9]*) aller_global "${2#t}" "$3" ;; esac; exit 0 ;;
+    --clic) trap - EXIT; clic_barre "$2" "$3"; exit 0 ;;
     --alerte) alerte "$2" "$3" ;;
 esac
 
@@ -1399,8 +1481,18 @@ while true; do
     (( SEL >= N )) && SEL=$((N - 1))
     (( SEL < 0 )) && SEL=0
 
+    # Ouvert depuis un bouton de la barre (« + fenêtre » / « + session ») : on lance directement l'action
+    if [ -n "$TM_AUTO" ]; then
+        auto="$TM_AUTO"; TM_AUTO=""
+        case "$auto" in w) action_nouvelle_fenetre ;; n) action_nouvelle_session ;; esac
+        printf '\e[2J'
+    fi
+
     draw
+    printf '\e[?1000h\e[?1006h'            # souris active seulement pendant l'attente d'une touche
     lire_touche 3
+    printf '\e[?1000l\e[?1006l'
+    [[ "$KEY" == MOUSE:* ]] && souris_vers_touche "${KEY#MOUSE:}"
     if [ "$KEY" = "__tick" ]; then MSG="$LASTMSG"; else LASTMSG=""; fi
 
     # Mode fermeture : flèches pour viser la ligne, chiffres pour l'option
