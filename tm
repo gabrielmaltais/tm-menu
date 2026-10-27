@@ -1039,12 +1039,32 @@ action_fermer_ligne() {
     if [ "$ty" = S ]; then action_fermer_session; else action_fermer_fenetre; fi
 }
 
+# quitter_claudes <session:index>... : envoie /exit à chaque Claude (ferme aussi sa session Remote côté claude.ai : sans ça elle reste
+# « fantôme » dans la liste) et attend jusqu'à 10 s qu'ils soient sortis ; ceux qui restent seront tués par la fermeture.
+quitter_claudes() {
+    local t cmd n=0 vivants
+    printf '\n  %sArrêt de Claude…%s\n' "$DIM" "$RST"
+    for t in "$@"; do
+        cmd=$(tmux display-message -p -t "=$t" '#{pane_current_command}' 2>/dev/null)
+        case "$cmd" in claude|node|[0-9]*) tmux send-keys -t "=$t" Escape; sleep 0.3; tmux send-keys -t "=$t" "/exit" Enter ;; esac
+    done
+    while (( n < 10 )); do
+        sleep 1; n=$(( n + 1 )); vivants=0
+        for t in "$@"; do
+            cmd=$(tmux display-message -p -t "=$t" '#{pane_current_command}' 2>/dev/null)
+            case "$cmd" in claude|node|[0-9]*) vivants=1 ;; esac
+        done
+        (( vivants )) || break
+    done
+}
+
 action_fermer_fenetre() {
     local s i w
     (( ${#ITEMS[@]} == 0 )) && return
     IFS='|' read -r s i w _ <<< "${ITEMS[$SEL]}"
     if confirmer "Fermer la fenêtre '$w' de la session '$s' ?"; then
-        tmux kill-window -t "=$s:$i" && MSG="Fenêtre '$w' fermée."
+        quitter_claudes "$s:$i"
+        if tmux kill-window -t "=$s:$i" 2>/dev/null; then MSG="Fenêtre '$w' fermée."; else MSG="Fenêtre '$w' déjà fermée."; fi
         tmux has-session -t "=$s" 2>/dev/null || reg_retirer "$s"
     else
         MSG="Annulé."
@@ -1057,20 +1077,19 @@ action_fermer_session() {
     IFS='|' read -r s _ <<< "${ITEMS[$SEL]}"
     [ "$s" = "$CUR_S" ] && extra=" (c'est ta session actuelle)"
     if confirmer "Fermer la session '$s' et tout ce qui y tourne${extra} ?"; then
-        tmux kill-session -t "=$s" && MSG="Session '$s' fermée." && reg_retirer "$s"
+        local -a cibles; mapfile -t cibles < <(tmux list-windows -t "=$s" -F "$s:#{window_index}" 2>/dev/null)
+        quitter_claudes "${cibles[@]}"
+        tmux kill-session -t "=$s" 2>/dev/null; MSG="Session '$s' fermée."; reg_retirer "$s"
     else
         MSG="Annulé."
     fi
 }
 
 action_fermer_tout() {
-    local rep
     (( ${#ITEMS[@]} == 0 )) && return
-    printf '\n  %sTout fermer arrêtera TOUS les programmes en cours (Claude inclus).%s' "$ROUGE" "$RST"
-    printf '\n  Tape OUI pour confirmer : \e[?25h'
-    read -r rep
-    printf '\e[?25l'
-    if [ "$rep" = "OUI" ]; then
+    if confirmer "Tout fermer : TOUTES les sessions et tout ce qui y tourne (Claude inclus) ?"; then
+        local -a cibles; mapfile -t cibles < <(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null)
+        quitter_claudes "${cibles[@]}"
         tmux kill-server 2>/dev/null
         : > "$REGISTRE" 2>/dev/null
         MSG="Toutes les sessions ont été fermées."
