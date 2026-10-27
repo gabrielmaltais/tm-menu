@@ -1223,7 +1223,7 @@ alerte() {
 # Options tmux utilisées (globales) : @barre (les onglets), @appr (nb de demandes en attente).
 BARRE_OPTS=(status status-position status-interval status-style status-left status-left-length status-right status-right-length
             window-status-format window-status-current-format window-status-separator 'status-format[0]' 'status-format[1]')
-BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""
+BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""; BAR_STRIPC=""
 
 # remote_badge : texte coloré de l'indicateur Remote (barre d'état)
 remote_badge() {
@@ -1231,6 +1231,15 @@ remote_badge() {
         jamais)   echo '#[fg=colour243]○ non' ;;
         demander) echo '#[fg=colour220]◐ choix' ;;
         *)        echo '#[fg=colour78]● oui' ;;
+    esac
+}
+
+# remote_dot : seulement le point d'état Remote (version étroite de la barre)
+remote_dot() {
+    case "$REMOTE_MODE" in
+        jamais)   echo '#[fg=colour243]○' ;;
+        demander) echo '#[fg=colour220]◐' ;;
+        *)        echo '#[fg=colour78]●' ;;
     esac
 }
 
@@ -1244,7 +1253,7 @@ barre_indic() {
     ch="CPU ${l1:-?} · RAM #[fg=$col]${mem:-?}%"
     if [ "$BAR_CH" != "$ch" ]; then tmux set -g @charge "$ch" 2>/dev/null; BAR_CH="$ch"; fi
     if [ "$BAR_H" != "$h" ]; then tmux set -g @heure "$h" 2>/dev/null; BAR_H="$h"; fi
-    if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; BAR_REM="$rem"; fi
+    if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; tmux set -g @rem_c "$(remote_dot)" 2>/dev/null; BAR_REM="$rem"; fi
 }
 
 # clic_barre <zone> <client> : clic de souris sur la barre d'état
@@ -1255,7 +1264,7 @@ clic_barre() {
         appr)    tgt=$(tmux show-options -gv @appr_cible 2>/dev/null)
                  [ -n "$tgt" ] && { tmux select-window -t "=$tgt" 2>/dev/null; tmux switch-client -c "$c" -t "=${tgt%%:*}" 2>/dev/null; } ;;
         remote)  action_remote
-                 tmux set -g @rem "$(remote_badge)" 2>/dev/null
+                 tmux set -g @rem "$(remote_badge)" 2>/dev/null; tmux set -g @rem_c "$(remote_dot)" 2>/dev/null
                  tmux display-message -c "$c" "Remote Control : $REMOTE_MODE" 2>/dev/null ;;
         menu|fen|sess|info|fermer)
                  case "$z" in fen) auto=w ;; sess) auto=n ;; info) auto=i ;; fermer) auto=f ;; *) auto="" ;; esac
@@ -1284,17 +1293,22 @@ aller_global() {
 # et après Ctrl+b : les touches à presser, alignées sous chaque onglet / bouton.
 # niveau 0 = tout ; 1 = sans la charge CPU/RAM ; 2 = sans la charge, l'indicateur Remote et l'heure (manque de place)
 barre_formats() {
-    local lvl="$1" right ctx
+    local lvl="$1" thr="${2:-80}" right ctx
     right='#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[norange]#[default] ,}'
     (( lvl < 2 )) && right+='#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] '
     (( lvl < 1 )) && right+='#{?#{e|>=:#{client_width},150},#[fg=colour245]#{@charge}  ,}'
     (( lvl < 2 )) && right+='#[fg=colour245]#{@heure} #[default] '
     right+='#[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
     ctx='#[fg=colour245] #{s|'"$HOME"'|~|:pane_current_path}  #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
-    tmux set -g 'status-format[0]' "#[align=left]#{E:@barre}#[align=right]$right"
-    tmux set -g 'status-format[1]' "#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}"
+    # Écran étroit (téléphone, < 80 col) : ligne 1 = numéros + nom de l'onglet actif seulement ; ligne 2 = boutons courts
+    # (après Ctrl+b : rappel des touches). Chaque client voit la version qui lui convient (tmux compare #{client_width}).
+    local btn hint
+    btn='#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} #[norange]#[default] ,}#[range=user|remote]#[bg=colour237]#[fg=colour252] R#{@rem_c} #[norange]#[default] #[range=user|fen]#[bg=colour238]#[fg=colour255] + fen #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + ses #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
+    hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][I]#[nobold]#[fg=colour250]info #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
+    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c},#[align=left]#{E:@barre}#[align=right]$right}"
+    tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{?client_prefix,$hint,$btn},#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
     tmux set -g status 2
-    BAR_MODE="$lvl"
+    BAR_MODE="$lvl|$thr"
 }
 
 # cellc <largeur> <texte> : texte centré dans une cellule de cette largeur
@@ -1330,7 +1344,7 @@ barre_appliquer() {
     done
     printf -v cmd '%q --clic #{mouse_status_range} #{client_name}' "$SCRIPT"
     tmux bind-key -n MouseDown1Status run-shell -b "$cmd"
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""; BAR_STRIPC=""
 }
 
 barre_retirer() {
@@ -1347,11 +1361,12 @@ barre_retirer() {
     tmux bind-key c new-window 2>/dev/null; tmux unbind-key C 2>/dev/null; tmux unbind-key I 2>/dev/null; tmux unbind-key X 2>/dev/null   # raccourcis d'origine
     tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null; tmux set -gu @appr_cible 2>/dev/null
     tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null; tmux set -gu @charge 2>/dev/null
+    tmux set -gu @barre_c 2>/dev/null; tmux set -gu @rem_c 2>/dev/null
     for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
     for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
         tmux set -wu -t "=$w" @etat 2>/dev/null; tmux set -wu -t "=$w" @num 2>/dev/null
     done
-    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""; BAR_CIBLE=""; BAR_H=""; BAR_REM=""; BAR_CH=""; BAR_MODE=""; BAR_HL=""; BAR_HR=""; BAR_STRIPC=""
 }
 
 # barre_maj : lit le tableau global ROWS ("session|index|fenêtre|état|id") ; construit @barre, @appr et Ctrl+b 1-9/0
@@ -1366,9 +1381,30 @@ tabs_largeur() {
     done
 }
 
+# calcul_layout <largeur> : choisit niveau (lvl) et longueur des noms (L) pour la présentation « bureau » ; ok=1 si ça tient
+# (noms raccourcis en priorité, jusqu'à 8 car. ; puis on retire la charge, Remote + heure ; puis noms jusqu'à 5 car.)
+calcul_layout() {
+    local c="$1" rw
+    found=0; ok=0; need=0
+    for lvl in 0 1 2; do
+        rw=41; (( napp )) && rw=$(( rw + 18 ))
+        (( lvl < 2 )) && rw=$(( rw + 23 ))                     # Remote + heure
+        (( lvl < 1 && c >= 150 )) && rw=$(( rw + 22 ))         # charge CPU/RAM
+        for (( L = maxl; L >= lo; L-- )); do
+            tabs_largeur "$L"
+            (( TW + rw + 2 <= c )) && { found=1; break; }
+        done
+        (( found )) && break
+    done
+    (( found )) && { ok=1; return; }
+    lvl=2
+    for (( L = lo - 1; L >= 5; L-- )); do tabs_largeur "$L"; (( TW + 43 <= c )) && { ok=1; return; }; done
+    L=$(( maxl < 5 ? maxl : 5 )); tabs_largeur "$L"; need=$(( TW + 43 ))
+}
+
 barre_maj() {
     local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt premier="" num
-    local cw rw maxl=1 lo L lvl found=0 n hl="" hr pad lp rp cwid
+    local uni Lu cw cwn thr ok found need maxl=1 lo L lvl n hl="" hr pad lp rp cwid stripc="" inact Lact inc act_c ina_c
     local -a TG=() NAMES=() ETS=() IDS=() SS=()
     local TW
     for r in "${ROWS[@]}"; do
@@ -1382,24 +1418,19 @@ barre_maj() {
 
     # --- mise en page : on raccourcit d'abord les NOMS (jusqu'à 8 car.) ; si ça ne suffit pas on retire la charge,
     #     puis Remote et l'heure ; en dernier recours noms à 4 car. ---
-    cw=$(tmux list-clients -F '#{client_width}' 2>/dev/null | sort -n | head -n1); cw=${cw:-150}
+    # Deux présentations : « bureau » (onglets + boutons à droite) et « étroite » (téléphone). Les clients plus étroits que
+    # `thr` reçoivent la présentation étroite (tmux compare #{client_width}). thr = 80, ou plus si même des noms de 5 car.
+    # ne tiennent pas à côté des boutons.
     lo=8; (( maxl < lo )) && lo=$maxl
-    for lvl in 0 1 2; do
-        rw=41; (( napp )) && rw=$(( rw + 18 ))
-        (( lvl < 2 )) && rw=$(( rw + 23 ))                     # Remote + heure
-        (( lvl < 1 && cw >= 150 )) && rw=$(( rw + 22 ))        # charge CPU/RAM
-        for (( L = maxl; L >= lo; L-- )); do
-            tabs_largeur "$L"
-            (( TW + rw + 2 <= cw )) && { found=1; break; }
-        done
-        (( found )) && break
-    done
-    if (( ! found )); then
-        lvl=2
-        for (( L = lo - 1; L >= 4; L-- )); do tabs_largeur "$L"; (( TW + 43 <= cw )) && break; done
-        (( L < 4 )) && L=4
+    cw=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk '$1 >= 80' | sort -n | head -n1); cw=${cw:-150}
+    thr=80; calcul_layout "$cw"
+    if (( ! ok )); then
+        thr=$need
+        cw=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk -v t="$thr" '$1 >= t' | sort -n | head -n1); cw=${cw:-150}
+        calcul_layout "$cw"
     fi
-    [ "$BAR_MODE" = "$lvl" ] || barre_formats "$lvl"
+    cwn=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk -v t="$thr" '$1 < t' | sort -n | head -n1); cwn=${cwn:-50}
+    [ "$BAR_MODE" = "$lvl|$thr" ] || barre_formats "$lvl" "$thr"
 
     # --- touches à presser (ligne 2 après Ctrl+b), alignées sous chaque onglet et chaque bouton ---
     for (( n = 1; n <= gn; n++ )); do
@@ -1445,6 +1476,40 @@ barre_maj() {
         prev="$s"
         strip+="#[range=user|t$n]#{?#{==:#{window_id},$id},$act,$ina}#[default]#[norange]"
     done
+    # --- version étroite : numéro + point d'état partout, nom seulement sur l'onglet actif (le plus long possible) ---
+    inact=0
+    for (( n = 1; n <= gn; n++ )); do inact=$(( inact + ${#n} + 4 )); (( n > 1 )) && inact=$(( inact + 1 )); done
+    Lact=$(( cwn - inact - 3 )); (( Lact < 3 )) && Lact=3; (( Lact > maxl )) && Lact=$maxl
+    # assez de place pour afficher (au moins 6 car. de) chaque nom ? alors tous les onglets ont leur nom
+    uni=0; Lu=0
+    for (( n = 1; n <= gn; n++ )); do Lu=$(( Lu + ${#n} + 6 )); done
+    Lu=$(( (cwn - 1 - (gn - 1) - Lu) / gn )); (( Lu > maxl )) && Lu=$maxl
+    (( Lu >= 6 )) && { uni=1; Lact=$Lu; }
+    prev=""
+    for (( n = 1; n <= gn; n++ )); do
+        et="${ETS[$n]}"; s="${SS[$n]}"; id="${IDS[$n]}"
+        court "${NAMES[$n]}" "$Lact"; w="$COURT"
+        case "$et" in
+            travaille) sym="●"; ci="colour220"; ca="colour220" ;;
+            attente)   sym="●"; ci="colour78";  ca="colour83"  ;;
+            *)         sym="○"; ci="colour243"; ca="colour110" ;;
+        esac
+        if [ "$et" = approbation ]; then
+            if (( uni )); then ina_c="#[bg=colour160]#[fg=colour231]#[bold] $n #[bg=colour124]#[nobold] ⚠ $w "
+            else ina_c="#[bg=colour160]#[fg=colour231]#[bold] $n #[bg=colour124]#[nobold]⚠ "; fi
+            act_c="#[bg=colour196]#[fg=colour231]#[bold] $n #[bg=colour160] ⚠ $w "
+        else
+            if (( uni )); then ina_c="#[bg=colour239]#[fg=colour255]#[bold] $n #[bg=colour237]#[fg=colour252]#[nobold] $w #[fg=$ci]$sym "
+            else ina_c="#[bg=colour239]#[fg=colour255]#[bold] $n #[bg=colour237]#[nobold]#[fg=$ci]$sym "; fi
+            act_c="#[bg=colour255]#[fg=colour25]#[bold] $n #[bg=colour25]#[fg=colour255] $w #[fg=$ca]$sym "
+        fi
+        if [ -n "$prev" ]; then
+            if [ "$prev" = "$s" ]; then stripc+='#[fg=colour241]│#[default]'; else stripc+='#[fg=colour245]┃#[default]'; fi
+        fi
+        prev="$s"
+        stripc+="#[range=user|t$n]#{?#{==:#{window_id},$id},$act_c,$ina_c}#[default]#[norange]"
+    done
+    [ "$BAR_STRIPC" = "$stripc" ] || { tmux set -g @barre_c "$stripc" 2>/dev/null; BAR_STRIPC="$stripc"; }
     if [ "$BAR_STRIP" != "$strip" ]; then tmux set -g @barre "$strip" 2>/dev/null; BAR_STRIP="$strip"; fi
     if [ "$BAR_APPR" != "$napp" ]; then      # compteur affiché à droite de la barre
         if (( napp )); then tmux set -g @appr "$napp" 2>/dev/null; else tmux set -gu @appr 2>/dev/null; fi
