@@ -54,7 +54,7 @@ trap 'exit 130' INT TERM
 APPR=()         # demandes d'approbation en attente : "session|index|fenêtre|texte"
 declare -gA BTNROW=()   # ligne d'écran -> touches des 3 boutons du panneau (clic de souris)
 declare -ga ROWLN=()    # ligne d'écran de chaque ligne du tableau
-BTN_C1=0
+BTN_C1=0; BTN_X0=4
 ITEMS=()        # "session|index|nom|fenêtre_active|clients_attachés"
 CUR_S=""        # session où l'on se trouve (si lancé depuis tmux)
 CUR_I=""        # fenêtre où l'on se trouve
@@ -384,13 +384,99 @@ installer_raccourci() {
 }
 
 # ---------- Affichage ----------
+# draw_etroit <lignes> <colonnes> : menu pour écran étroit (téléphone) — liste simple, boutons sur 2 colonnes, rien de plus large que l'écran
+draw_etroit() {
+    local rows="$1" cols="$2" n=${#ITEMS[@]} k s i w a at ac cl ty dot lbl nump g nx LW A start=0 end=${#ITEMS[@]}
+    local pend=0 na=${#APPR[@]} groupes=0 nw=0 cnt=0 cw2 plines ts tw pi pw pt pn=0 r1 r2
+    local -a numrow=()
+    for (( k = 0; k < n; k++ )); do
+        if [[ "${ITEMS[$k]}" == *"|W" ]]; then cnt=$(( cnt + 1 )); numrow[$k]=$cnt; else numrow[$k]=""; groupes=$(( groupes + 1 )); fi
+    done
+    nw=$cnt; cw2=$(( cols / 2 ))
+    (( na )) && pend=$(( 1 + (na > 2 ? 2 : na) ))
+    if [ "$MODE" = fermer ]; then plines=4; else plines=5; fi
+    A=$(( rows - 3 - plines - pend )); (( A < 3 )) && A=3
+    if (( n > A )); then
+        start=$(( SEL - A / 2 )); (( start > n - A )) && start=$(( n - A )); (( start < 0 )) && start=0
+        end=$(( start + A ))
+    fi
+    printf '\e[?25l\e[H'
+    LN=0; ROWLN=(); BTNROW=()
+    lg " ${BOLD}${CYAN}◆ tmux${RST} ${DIM}${groupes}s · ${nw}f · Remote ${REMOTE_MODE}${RST}"
+    LW=$(( cols - 7 ))
+    if (( n == 0 )); then lg " ${JAUNE}Aucune session. n = nouvelle${RST}"; fi
+    for (( k = start; k < end; k++ )); do
+        IFS='|' read -r s i w a at ac cl ty <<< "${ITEMS[$k]}"
+        if [ "$ty" = S ]; then
+            lbl="▾ $s"; nump="  "
+        else
+            g="└"
+            if (( k + 1 < n )); then IFS='|' read -r _ _ _ _ _ _ _ nx <<< "${ITEMS[$((k + 1))]}"; [ "$nx" = W ] && g="├"; fi
+            lbl="$g $w"; printf -v nump '%2d' "${numrow[$k]}"
+        fi
+        padr "$lbl" $LW
+        ROWLN[$k]=$(( LN + 1 ))
+        if (( k == SEL )); then
+            case "$cl" in approbation) dot="⚠" ;; *"—"*|"") dot="○" ;; *) dot="●" ;; esac
+            [ "$cl" = "—" ] && dot="○"
+            lg "${CYAN}${BOLD}▶${RST}${REV}${nump} ${PAD} ${dot}${RST}"
+        else
+            case "$cl" in approbation) dot="${ROUGE}${BOLD}⚠${RST}" ;; travaille) dot="${JAUNE}●${RST}" ;; attente) dot="${VERT}●${RST}" ;; *) dot="${GRIS}○${RST}" ;; esac
+            [ "$ty" = S ] && PAD="${BOLD}${PAD}${RST}"
+            if [ "$ty" = W ] && [ "$s" = "$CUR_S" ] && [ "$i" = "$CUR_I" ]; then nump="${CYAN}${BOLD}${nump}${RST}"; fi
+            lg " ${nump} ${PAD} ${dot}"
+        fi
+    done
+    if (( na )); then
+        lg " ${ROUGE}${BOLD}⚠ ${na} en attente${RST} ${DIM}a oui · d non${RST}"
+        for pi in "${APPR[@]}"; do
+            (( ++pn > 2 )) && break
+            IFS='|' read -r _ _ pw pt <<< "$pi"
+            lg " ${BOLD}${pw}${RST} ${GRIS}${pt:0:cols - ${#pw} - 4}${RST}"
+        done
+    fi
+    BTN_X0=1; BTN_C1=$cw2
+    if [ "$MODE" = fermer ]; then
+        IFS='|' read -r ts _ tw _ _ _ _ ty <<< "${ITEMS[$SEL]}"
+        if [ "$ty" = S ]; then padr "session $ts" $(( cols - 10 )); else padr "$tw" $(( cols - 10 )); fi
+        lg " ${BOLD}${ROUGE}Fermer :${RST} ${PAD}"
+        acell "$VERT" 1 "Notes seules" $cw2; r1="$CELL"; acell "$VERT" 2 "Notes + push" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="1 2"; lg "${r1}${r2}"
+        acell "$ROUGE" 3 "Sans sauver" $cw2; r1="$CELL"; acell "$VERT" g "Commit+push" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="3 g"; lg "${r1}${r2}"
+        acell "$ROUGE" Z "Tout fermer" $cw2; r1="$CELL"; acell "$CYAN$BOLD" "Échap" "Retour" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="Z ESC"; lg "${r1}${r2}"
+    else
+        acell "$CYAN$BOLD" "↵" "Rejoindre" $cw2; r1="$CELL"; acell "$VERT" n "+ session" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="ENTER n"; lg "${r1}${r2}"
+        acell "$VERT" w "+ fenêtre" $cw2; r1="$CELL"; acell "$ROUGE" f "Fermer" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="w f"; lg "${r1}${r2}"
+        acell "$VERT" e "Renommer" $cw2; r1="$CELL"; acell "$VERT" r "Rouvrir" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="e r"; lg "${r1}${r2}"
+        acell "$VERT" i "Infos" $cw2; r1="$CELL"; acell "$VERT" o "Réglages" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="i o"; lg "${r1}${r2}"
+        acell "$VERT" h "Aide" $cw2; r1="$CELL"; acell "$VERT" q "Quitter" $cw2; r2="$CELL"
+        BTNROW[$(( LN + 1 ))]="h q"; lg "${r1}${r2}"
+    fi
+    if [ -n "$MSG" ]; then
+        lg " ${JAUNE}${MSG:0:cols - 2}${RST}"; LASTMSG="$MSG"; MSG=""
+    elif [ -n "$NUMBUF" ]; then
+        lg " Numéro : ${BOLD}${NUMBUF}${RST}"
+    else
+        lg ""
+    fi
+    printf '\e[J'
+}
+
 draw() {
     local n=${#ITEMS[@]} k it s i w a at ac cl ty nx prev="" st col nump lbl np_ g nw
     local NW=3 MW=20 TW=10 AW=8 CW=11 b1 b2 b3 b4 b5 sp tp ap cp cc
     local rows groupes=0 A needed vis=0 start=0 end=$n scroll=0 IW c1 c3 hb
 
-    read -r rows _ < <(stty size 2>/dev/null)
+    local tcols
+    read -r rows tcols < <(stty size 2>/dev/null)
     [[ "$rows" =~ ^[0-9]+$ ]] || rows=24
+    if [[ "$tcols" =~ ^[0-9]+$ ]] && (( tcols < 76 )); then draw_etroit "$rows" "$tcols"; return; fi
 
     for it in "${ITEMS[@]}"; do
         IFS='|' read -r s i w a at ac cl ty <<< "$it"
@@ -514,7 +600,7 @@ draw() {
         acell "$VERT" 1 "Notes seules" $c1;   r1="$CELL"
         acell "$VERT" 2 "Notes + push" $c1;   r2="$CELL"
         acell "$ROUGE" 3 "Sans sauver" $c3;   r3="$CELL"
-        BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="1 2 3"
+        BTN_X0=4; BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="1 2 3"
         lg "  │${r1}${r2}${r3}│"
         acell "$VERT" g "Commit+push seul" $c1;   r1="$CELL"
         acell "$ROUGE" Z "Tout fermer" $c1;       r2="$CELL"
@@ -530,7 +616,7 @@ draw() {
         acell "$CYAN$BOLD" "↵" "Rejoindre / n°" $c1; r1="$CELL"
         acell "$VERT" n "Nouvelle session" $c1;      r2="$CELL"
         acell "$VERT" w "Nouvelle fenêtre" $c3;      r3="$CELL"
-        BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="ENTER n w"
+        BTN_X0=4; BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="ENTER n w"
         lg "  │${r1}${r2}${r3}│"
         acell "$ROUGE" f "Fermer…" $c1;              r1="$CELL"
         acell "$VERT" e "Renommer" $c1;              r2="$CELL"
@@ -586,7 +672,7 @@ souris_vers_touche() {
     done
     if [ -n "${BTNROW[$y]}" ]; then
         read -r -a cell <<< "${BTNROW[$y]}"
-        if (( x >= 4 && x < 4 + BTN_C1 )); then idx=0; elif (( x < 4 + 2 * BTN_C1 )); then idx=1; else idx=2; fi
+        idx=$(( (x - BTN_X0) / BTN_C1 )); (( idx < 0 )) && idx=0; (( idx >= ${#cell[@]} )) && idx=$(( ${#cell[@]} - 1 ))
         n="${cell[$idx]}"
         [ "$n" = ENTER ] && n=""
         [ "$n" = ESC ] && n=$'\e'
@@ -612,6 +698,16 @@ action_nouvelle_session() {
         projets+=("$d"); nom_p="${d##*/}"; (( ${#nom_p} > PW )) && PW=${#nom_p}
     done < <(projets_tries)
     (( PW > 40 )) && PW=40
+    local tc; read -r _ tc < <(stty size 2>/dev/null)
+    if [[ "$tc" =~ ^[0-9]+$ ]] && (( tc < 76 )); then       # écran étroit : liste simple
+        printf '\n %sProjets%s\n' "$BOLD$CYAN" "$RST"
+        for k in "${!projets[@]}"; do
+            nom_p="${projets[$k]##*/}"
+            if tmux has-session -t "=${nom_p//[.:|]/-}" 2>/dev/null; then etat="${JAUNE}●${RST}"; else etat="${GRIS}○${RST}"; fi
+            padr "$nom_p" $(( tc - 9 )); printf ' %2d %s %s\n' "$((k + 1))" "$PAD" "$etat"
+        done
+        printf ' %sn%s Nouveau projet   %si%s Idées\n' "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST"
+    else
     rep "─" 5; b1="$REP"; rep "─" $((PW + 2)); b2="$REP"; rep "─" $((TW + 2)); b3="$REP"
     printf '\n  ┌%s┬%s┬%s┐\n' "$b1" "$b2" "$b3"
     padr "PROJET" $PW; pp="$PAD"; padr "ÉTAT" $TW; tp="$PAD"
@@ -629,11 +725,12 @@ action_nouvelle_session() {
     padr "Idées, sans projet précis" $PW; pp="$PAD"
     printf '  │ %s │ %s │ %s │\n' "${VERT}${BOLD}  i${RST}" "$pp" "$tp"
     printf '  └%s┴%s┴%s┘\n' "$b1" "$b2" "$b3"
+    fi
 
     local NB="" v tot=${#projets[@]}
     dir=""
     while true; do
-        printf '\r  Touche : numéro du projet, n = nouveau, i = idées, Échap = annuler  %s\e[K' "$NB"
+        printf '\r  Touche : n° projet · n nouveau · i idées · Échap  %s\e[K' "$NB"
         lire_touche
         case "$KEY" in
             [0-9])
@@ -849,6 +946,16 @@ fermer_propre() {
 # Sous-menu Réglages
 action_reglages() {
     printf '\e[2J\e[H\n  %sRéglages%s\n\n' "$BOLD$CYAN" "$RST"
+    local rc; read -r _ rc < <(stty size 2>/dev/null)
+    if [[ "$rc" =~ ^[0-9]+$ ]] && (( rc < 76 )); then         # écran étroit : liste simple
+        printf ' %sm%s Remote : %s\n' "$VERT$BOLD" "$RST" "$REMOTE_MODE"
+        local pd="$PROJETS_DIR"; (( ${#pd} > rc - 14 )) && pd="…${pd: -$(( rc - 15 ))}"
+        printf ' %sc%s Dossier : %s\n' "$VERT$BOLD" "$RST" "$pd"
+        printf ' %st%s Raccourci Ctrl+b m\n' "$VERT$BOLD" "$RST"
+        printf ' %sb%s Barre d'"'"'onglets : %s\n' "$VERT$BOLD" "$RST" "$BARRE"
+        printf ' %sa%s Alertes : %s\n' "$VERT$BOLD" "$RST" "$VEILLE"
+        printf ' %sh%s Aide-mémoire\n' "$VERT$BOLD" "$RST"
+    else
     printf '  ┌─────┬───────────────────────────┬──────────────────────────────────┐\n'
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}m${RST}" "Remote Control" "${REMOTE_MODE} (change à chaque appui)"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}c${RST}" "Dossier des projets" "${PROJETS_DIR:0:32}"
@@ -857,6 +964,7 @@ action_reglages() {
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}a${RST}" "Alertes d'approbation" "${VEILLE} (popup d'une autre fenêtre)"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}h${RST}" "Aide-mémoire tmux" "raccourcis Ctrl+b"
     printf '  └─────┴───────────────────────────┴──────────────────────────────────┘\n'
+    fi
     printf '\n  Touche (Échap = retour) '
     lire_touche
     case "$KEY" in
@@ -925,8 +1033,14 @@ action_fermer_tout() {
 }
 
 aide_titre() { printf '\n  %s%s%s\n' "$BOLD$CYAN" "$1" "$RST"; }
-aide_sep()   { printf '  +--------------------+--------------------------------------------+\n'; }
+aide_etroit() { local c; read -r _ c < <(stty size 2>/dev/null); [[ "$c" =~ ^[0-9]+$ ]] && (( c < 76 )); }
+aide_sep()   { aide_etroit || printf '  +--------------------+--------------------------------------------+\n'; }
 aide_ligne() {
+    local c
+    if aide_etroit; then
+        read -r _ c < <(stty size 2>/dev/null); padr "$1" 13; local k="$PAD"; padr "$2" $(( c - 17 ))
+        printf ' %s%s%s %s\n' "$VERT" "$k" "$RST" "$PAD"; return
+    fi
     padr "$1" 18; local a="$PAD"
     padr "$2" 42
     printf '  | %s | %s |\n' "$a" "$PAD"
