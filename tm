@@ -20,6 +20,7 @@ CONF_TM="$CONF_DIR/config"          # contient PROJETS_DIR (et peut redéfinir C
 REGISTRE="$CONF_DIR/sessions"       # "session|dossier" : sessions à rouvrir après une coupure
 PROJETS_DIR=""
 VEILLE="oui"                        # oui | non : popup quand une autre fenêtre demande une approbation
+BARRE="oui"                         # oui | non : barre d'onglets en haut (fenêtres de toutes les sessions)
 REMOTE_MODE="toujours"              # toujours | jamais | demander (Remote Control à la création)
 [ -f "$CONF_TM" ] && . "$CONF_TM"
 PROJETS_DIR="${TM_PROJETS:-$PROJETS_DIR}"
@@ -86,12 +87,21 @@ acell() {
 
 # ---------- Données ----------
 # etat_claude <session> <index> <commande_du_panneau> -> travaille | attente | —
+# approbation_visible : stdin = contenu du panneau ; succès si un dialogue de permission est affiché EN BAS de l'écran
+#   structure exigée : « 1. Yes » suivi (dans les 4 lignes) d'une option « N. No » — évite de confondre avec du texte cité
+approbation_visible() {
+    sed -E 's/[│┃]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' | awk 'NF' | tail -n 15 | awk '
+        /^(❯ *)?1\. (Yes|Oui)/ { f = NR }
+        f && NR > f && NR <= f + 4 && /^(❯ *)?[0-9]\. (No|Non)/ { ok = 1 }
+        END { exit !ok }'
+}
+
 etat_claude() {
     local txt
     case "$3" in
         claude|node|[0-9]*)   # Claude tourne
             txt=$(tmux capture-pane -p -t "=$1:$2" 2>/dev/null | grep -v '^[[:space:]]*$')   # sans lignes vides : le bas de l'écran peut être vide
-            if tail -n 30 <<< "$txt" | grep -qE '(Do you want|Would you like) to |❯ *1\. (Yes|Oui)|Esc to cancel'; then
+            if approbation_visible <<< "$txt"; then
                 echo approbation                                  # une demande attend une réponse
             elif tail -n 12 <<< "$txt" | grep -q 'esc to interrupt'; then
                 echo travaille
@@ -102,7 +112,7 @@ etat_claude() {
 
 # extrait_lignes <session> <index> : les lignes de la demande en attente (sans cadres), une par ligne
 extrait_lignes() {
-    tmux capture-pane -p -t "=$1:$2" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 30 | sed -E 's/[│╭╮╰╯─┃]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' | awk 'NF {a[++n]=$0} /Do you want|Would you like/ {m=n} END { if (!m) m=n-5; s=m-3; if (s<1) s=1; e=m+6; if (e>n) e=n; for (i=s;i<=e;i++) print a[i] }'
+    tmux capture-pane -p -t "=$1:$2" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 30 | sed -E 's/[│╭╮╰╯─┃]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' | awk 'NF {a[++n]=$0} /^(Do you want|Would you like)/ {q=n} /^(❯ *)?1\. (Yes|Oui)/ {o=n} END { m = q ? q : o; if (!m) m=n-5; s=m-3; if (s<1) s=1; e=m+6; if (e>n) e=n; for (i=s;i<=e;i++) print a[i] }'
 }
 
 # age_txt <secondes> -> "<1 min" | "5 min" | "3 h" | "2 j"
@@ -294,11 +304,14 @@ aller() {
 
 # ---------- Raccourci Ctrl+b m ----------
 raccourci_installe() { [ -f "$CONF" ] && grep -qxF "$M_DEBUT" "$CONF"; }
+raccourci_a_jour()   { grep -qF -- '--demarrer' "$CONF" 2>/dev/null; }     # le bloc démarre la veille avec tmux
 raccourci_charge()   { tmux list-keys -T prefix 2>/dev/null | grep -F "$SCRIPT" | grep -q ' m '; }
 
 maj_etat_raccourci() {
     if raccourci_installe; then
-        if raccourci_charge; then
+        if ! raccourci_a_jour; then
+            ETAT_PLAIN="[✔ installé] t = mettre à jour"; ETAT_RAC="${VERT}[✔ installé]${RST}${JAUNE} t = mettre à jour${RST}"
+        elif raccourci_charge; then
             ETAT_PLAIN="[✔ installé]"; ETAT_RAC="${VERT}${ETAT_PLAIN}${RST}"
         else
             ETAT_PLAIN="[✔ installé] à recharger"; ETAT_RAC="${VERT}[✔ installé]${RST}${JAUNE} à recharger${RST}"
@@ -344,6 +357,7 @@ installer_raccourci() {
         else
             echo "bind m new-window -c \"#{pane_current_path}\" -n menu \"$SCRIPT\""
         fi
+        echo "run-shell -b \"\\\"$SCRIPT\\\" --demarrer\""
         echo "$M_FIN"
     } >> "$CONF"
 
@@ -614,7 +628,7 @@ action_nouvelle_session() {
     if tmux has-session -t "=$nom" 2>/dev/null; then rejoindre "$nom" "$(tmux display-message -p -t "=$nom" '#{window_index}')"; return; fi
 
     choisir_reprise "$dir" "--continue" || { MSG="Annulé."; return; }
-    out=$(tmux new-session -d -s "$nom" -n "$nom-1" -c "$dir" -P -F '#{window_index}|#{window_id}') \
+    out=$(tmux new-session -d $(taille_client) -s "$nom" -n "$nom-1" -c "$dir" -P -F '#{window_index}|#{window_id}') \
         || { MSG="Échec de la création de la session."; return; }
     IFS='|' read -r idx wid <<< "$out"
     reg_ajouter "$nom" "$dir"
@@ -677,7 +691,7 @@ action_restaurer() {
     while IFS='|' read -r s d; do
         [ -d "$d" ] || continue
         tmux has-session -t "=$s" 2>/dev/null && continue
-        out=$(tmux new-session -d -s "$s" -n "$s-1" -c "$d" -P -F '#{window_index}|#{window_id}' </dev/null) || continue
+        out=$(tmux new-session -d $(taille_client) -s "$s" -n "$s-1" -c "$d" -P -F '#{window_index}|#{window_id}' </dev/null) || continue
         IFS='|' read -r idx wid <<< "$out"
         mode=""; a_conversation "$d" && [ -z "$(claude_ouvert_dans "$d")" ] && mode="--continue"
         lancer_claude "$wid" "$s-1" "$mode" noask
@@ -795,6 +809,7 @@ action_reglages() {
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}m${RST}" "Remote Control" "${REMOTE_MODE} (change à chaque appui)"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}c${RST}" "Dossier des projets" "${PROJETS_DIR:0:32}"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}t${RST}" "Raccourci Ctrl+b m" "$ETAT_PLAIN"
+    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}b${RST}" "Barre d'onglets" "${BARRE} (en haut, toutes sessions)"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}a${RST}" "Alertes d'approbation" "${VEILLE} (popup d'une autre fenêtre)"
     printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}h${RST}" "Aide-mémoire tmux" "raccourcis Ctrl+b"
     printf '  └─────┴───────────────────────────┴──────────────────────────────────┘\n'
@@ -805,6 +820,7 @@ action_reglages() {
         c) printf '\e[2J\e[H'; configurer_projets && MSG="Dossier des projets : $PROJETS_DIR" ;;
         t|T) installer_raccourci ;;
         a|A) action_veille ;;
+        b|B) action_barre ;;
         h|H) aide_memoire ;;
     esac
 }
@@ -1092,7 +1108,7 @@ repondre_approbation() {
     avant=$(extrait_lignes "$s" "$i" | cksum)
     if [ "$rep" = oui ]; then
         # On n'envoie Entrée que si l'option « 1. Yes » est bien celle sélectionnée
-        tmux capture-pane -p -t "=$s:$i" 2>/dev/null | grep -qE '❯ *1\. (Yes|Oui)' || return 2
+        tmux capture-pane -p -t "=$s:$i" 2>/dev/null | sed -E 's/[│┃]//g; s/^[[:space:]]+//' | awk 'NF' | tail -n 15 | grep -qE '^❯ *1\. (Yes|Oui)' || return 2
         tmux send-keys -t "=$s:$i" Enter
     else
         tmux send-keys -t "=$s:$i" Escape
@@ -1135,8 +1151,16 @@ alerte() {
     w=$(tmux display-message -p -t "=$s:$i" '#{window_name}' 2>/dev/null)
     printf '\e[?25l\n  %s⚠ Approbation demandée%s  %s%s%s (session %s)\n\n' "$ROUGE$BOLD" "$RST" "$BOLD" "$w" "$RST" "$s"
     while IFS= read -r l; do printf '  %s\n' "${l:0:86}"; done < <(extrait_lignes "$s" "$i")
-    printf '\n  %sa%s approuver · %sd%s refuser · %s↵%s aller dans la fenêtre · %sÉchap%s ignorer ' "$VERT$BOLD" "$RST" "$ROUGE$BOLD" "$RST" "$CYAN$BOLD" "$RST" "$CYAN$BOLD" "$RST"
-    sleep 1; while read -rsn1 -t 0.05 _; do :; done      # vide les touches tapées sans le savoir
+    # Compte à rebours : les touches sont avalées pour qu'une frappe en cours ne réponde pas par erreur
+    local fin rest
+    fin=$(( ${EPOCHREALTIME/./} / 1000 + 2500 ))
+    while :; do
+        rest=$(( fin - ${EPOCHREALTIME/./} / 1000 )); (( rest <= 0 )) && break
+        printf '\r  %s⏳ Réponse possible dans %s s — les touches sont ignorées%s\e[K' "$JAUNE" "$(( (rest + 999) / 1000 ))" "$RST"
+        read -rsN100 -t 0.2 _
+    done
+    while read -rsn1 -t 0.05 _; do :; done
+    printf '\r\e[K  %sa%s approuver · %sd%s refuser · %s↵%s aller dans la fenêtre · %sÉchap%s ignorer ' "$VERT$BOLD" "$RST" "$ROUGE$BOLD" "$RST" "$CYAN$BOLD" "$RST" "$CYAN$BOLD" "$RST"
     lire_touche
     case "$KEY" in
         "") tmux select-window -t "=$s:$i" 2>/dev/null; tmux switch-client -t "=$s" 2>/dev/null ;;
@@ -1147,9 +1171,135 @@ alerte() {
     exit 0
 }
 
-# veille : tourne en arrière-plan, ouvre un popup quand une AUTRE fenêtre que celle regardée demande une approbation
+# ---------- Barre d'onglets (barre d'état tmux en haut, 1 ligne) ----------
+# TOUS les onglets sont toujours à la même place, dans l'ordre du menu (1, 2, 3… toutes sessions confondues) ; seul
+# l'onglet de la fenêtre affichée change de couleur (calculé par tmux : instantané). « │ » sépare deux fenêtres d'une même
+# session, « ┃ » sépare deux sessions. Ctrl+b puis le chiffre (1-9, 0 = 10) saute à la fenêtre, même dans une autre session ;
+# le clic de souris aussi. Les raccourcis sont des commandes tmux natives (aucun processus lancé).
+# Options tmux utilisées (globales) : @barre (les onglets), @appr (nb de demandes en attente).
+BARRE_OPTS=(status status-position status-interval status-style status-left status-left-length status-right status-right-length
+            window-status-format window-status-current-format window-status-separator 'status-format[0]' 'status-format[1]')
+BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+
+# aller_global <n> <client> : fenêtre n° n de la liste globale (même ordre que le menu) — utilisé pour le clic de souris
+aller_global() {
+    local n="$1" c="$2" s idx k=0
+    [[ "$n" =~ ^[0-9]+$ ]] || return 0
+    while IFS='|' read -r s idx; do
+        if (( ++k == n )); then
+            tmux select-window -t "=$s:$idx" 2>/dev/null
+            tmux switch-client -c "$c" -t "=$s" 2>/dev/null
+            return
+        fi
+    done < <(tmux list-windows -a -F '#{session_name}|#{window_index}' 2>/dev/null)
+}
+
+barre_appliquer() {
+    local sv="$CONF_DIR/barre.sauv" o f0 cmd
+    mkdir -p "$CONF_DIR"
+    if [ ! -f "$sv" ]; then        # valeurs d'origine, gardées une seule fois pour pouvoir tout remettre
+        for o in "${BARRE_OPTS[@]}" base-index renumber-windows; do printf '%s\t%s\n' "$o" "$(tmux show-options -gv "$o" 2>/dev/null)"; done > "$sv"
+    fi
+    f0='#[align=left]#{E:@barre}#[align=right]#{?#{@appr},#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[default] ,}#[fg=colour244]Ctrl+b m › menu '
+    tmux set -g status on
+    tmux set -g status-position top
+    tmux set -g status-interval 3
+    tmux set -g status-style 'bg=colour234,fg=colour250'
+    tmux set -g status-left ''
+    tmux set -g status-right ''
+    tmux set -g 'status-format[0]' "$f0"
+    tmux set -gu 'status-format[1]'
+    printf -v cmd '%q --clic #{mouse_status_range} #{client_name}' "$SCRIPT"
+    tmux bind-key -n MouseDown1Status run-shell -b "$cmd"
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+}
+
+barre_retirer() {
+    local sv="$CONF_DIR/barre.sauv" o v ss w d
+    if [ -f "$sv" ]; then
+        while IFS=$'\t' read -r o v; do
+            [ -n "$o" ] && { tmux set -g "$o" "$v" 2>/dev/null || tmux set -gu "$o" 2>/dev/null; }
+        done < "$sv"
+        for o in "${BARRE_OPTS[@]}"; do grep -qF "$o"$'\t' "$sv" || tmux set -gu "$o" 2>/dev/null; done   # option absente de la sauvegarde = défaut
+        rm -f "$sv"
+    fi
+    for d in 1 2 3 4 5 6 7 8 9 0; do tmux bind-key "$d" select-window -t ":=$d" 2>/dev/null; done    # raccourcis d'origine
+    tmux bind-key -n MouseDown1Status select-window -t= 2>/dev/null
+    tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null
+    for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
+    for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
+        tmux set -wu -t "=$w" @etat 2>/dev/null; tmux set -wu -t "=$w" @num 2>/dev/null
+    done
+    BAR_STRIP=""; BAR_APPR=""; BAR_KEYS=""
+}
+
+# barre_maj : lit le tableau global ROWS ("session|index|fenêtre|état|id") ; construit @barre, @appr et Ctrl+b 1-9/0
+barre_maj() {
+    local r s i w et id gn=0 napp=0 prev="" strip="" ina act sym ci ca d k keys="" tgt
+    local -a TG=()
+    for r in "${ROWS[@]}"; do
+        IFS='|' read -r s i w et id <<< "$r"
+        gn=$(( gn + 1 )); TG[$gn]="$s:$i"; (( gn <= 10 )) && keys+="$gn=$s:$i;"
+        w=${w//[,\}\{]/_}; w=${w//#/##}                      # ces caractères casseraient le format tmux
+        case "$et" in
+            travaille) sym="●"; ci="colour220"; ca="colour220" ;;   # jaune
+            attente)   sym="●"; ci="colour78";  ca="colour83"  ;;   # vert
+            *)         sym="○"; ci="colour243"; ca="colour110" ;;   # pas de Claude
+        esac
+        if [ "$et" = approbation ]; then
+            napp=$(( napp + 1 ))
+            ina="#[bg=colour160]#[fg=colour231]#[bold] $gn #[bg=colour124]#[nobold] ⚠ $w "
+            act="#[bg=colour196]#[fg=colour231]#[bold] $gn #[bg=colour160] ⚠ $w "
+        else
+            ina="#[bg=colour239]#[fg=colour255]#[bold] $gn #[bg=colour237]#[fg=colour252]#[nobold] $w #[fg=$ci]$sym "
+            act="#[bg=colour255]#[fg=colour25]#[bold] $gn #[bg=colour25]#[fg=colour255] $w #[fg=$ca]$sym "
+        fi
+        if [ -n "$prev" ]; then
+            if [ "$prev" = "$s" ]; then strip+='#[fg=colour241]│#[default]'; else strip+='#[fg=colour245] ┃ #[default]'; fi
+        fi
+        prev="$s"
+        strip+="#[range=user|t$gn]#{?#{==:#{window_id},$id},$act,$ina}#[default]#[norange]"
+    done
+    if [ "$BAR_STRIP" != "$strip" ]; then tmux set -g @barre "$strip" 2>/dev/null; BAR_STRIP="$strip"; fi
+    if [ "$BAR_APPR" != "$napp" ]; then      # compteur affiché à droite de la barre
+        if (( napp )); then tmux set -g @appr "$napp" 2>/dev/null; else tmux set -gu @appr 2>/dev/null; fi
+        BAR_APPR="$napp"
+    fi
+    if [ "$BAR_KEYS" != "$keys" ]; then      # Ctrl+b chiffre : commandes tmux natives, remises à jour quand la liste change
+        for d in 1 2 3 4 5 6 7 8 9 10; do
+            k=$d; (( d == 10 )) && k=0
+            tgt="${TG[$d]}"
+            if [ -n "$tgt" ]; then tmux bind-key "$k" switch-client -t "=$tgt" 2>/dev/null
+            else tmux bind-key "$k" display-message "Pas de fenêtre n° $d" 2>/dev/null; fi
+        done
+        BAR_KEYS="$keys"
+    fi
+}
+
+# taille_client : « -x L -y H » correspondant à l'écran où la fenêtre sera affichée. Une fenêtre créée à une autre taille
+# est redimensionnée à l'affichage : l'écran reste noir le temps que Claude se redessine.
+taille_client() {
+    local w h st
+    if [ -n "$TMUX" ]; then IFS='|' read -r w h < <(tmux display-message -p '#{client_width}|#{client_height}' 2>/dev/null)
+    else read -r h w < <(stty size 2>/dev/null); fi
+    [[ "$w" =~ ^[0-9]+$ && "$h" =~ ^[0-9]+$ ]] || return 0
+    case "$(tmux show-options -gv status 2>/dev/null)" in off) st=0 ;; 2) st=2 ;; *) st=1 ;; esac
+    echo "-x $w -y $(( h - st ))"
+}
+
+action_barre() {
+    if [ "$BARRE" = oui ]; then
+        BARRE=non; sauver_reglage BARRE non; barre_retirer
+        MSG="Barre d'onglets : désactivée (réglages tmux d'origine remis)."
+    else
+        BARRE=oui; sauver_reglage BARRE oui; barre_appliquer; veille_demarrer
+        MSG="Barre d'onglets : activée. Ctrl+b puis le n° de l'onglet (1-9, 0 = 10) saute à la fenêtre, même dans une autre session."
+    fi
+}
+
+# ---------- Veille (arrière-plan) : alertes popup + barre d'onglets ----------
 veille() {
-    local pf="$CONF_DIR/veille.pid" morts=0 s i w cmd cle sig ok cli cs ci c sock
+    local pf="$CONF_DIR/veille.pid" morts=0 s i w cmd et id r cle sig ok cli cs ci c sock appliquee=0
     local -A vu=() now=()
     if [ -f "$pf" ] && [ "$(cat "$pf" 2>/dev/null)" != "$$" ] && kill -0 "$(cat "$pf" 2>/dev/null)" 2>/dev/null; then return; fi
     mkdir -p "$CONF_DIR"; echo $$ > "$pf"
@@ -1157,32 +1307,47 @@ veille() {
     sock=$(tmux display-message -p '#{socket_path}' 2>/dev/null)
     while true; do
         sleep 3
+        [ -f "$CONF_TM" ] && . "$CONF_TM"                 # le menu change les réglages dans ce fichier
         if ! tmux list-sessions >/dev/null 2>&1; then (( ++morts >= 5 )) && return; continue; fi
+        morts=0
         # le serveur tmux surveillé a disparu et un autre l'a remplacé : on s'arrête
         [ -n "$sock" ] && [ "$(tmux display-message -p '#{socket_path}' 2>/dev/null)" != "$sock" ] && return
-        morts=0; now=()
-        while IFS='|' read -r s i w cmd; do
-            [ "$(etat_claude "$s" "$i" "$cmd")" = approbation ] || continue
-            cle="$s:$i"; sig=$(extrait_lignes "$s" "$i" | cksum); now[$cle]=1
-            [ "${vu[$cle]}" = "$sig" ] && continue
-            ok=0
-            while IFS='|' read -r cli cs ci; do
-                [ "$cs" = "$s" ] && [ "$ci" = "$i" ] && continue      # il regarde déjà cette fenêtre
-                printf -v c '%q --alerte %q %q' "$SCRIPT" "$s" "$i"
-                tmux display-popup -c "$cli" -E -w 92 -h 16 "$c" 2>/dev/null && ok=1
-            done < <(tmux list-clients -F '#{client_name}|#{client_session}|#{window_index}' 2>/dev/null)
-            (( ok )) && vu[$cle]=$sig
-        done < <(tmux list-windows -a -F '#{session_name}|#{window_index}|#{window_name}|#{pane_current_command}' 2>/dev/null)
-        for cle in "${!vu[@]}"; do [ -n "${now[$cle]}" ] || unset 'vu[$cle]'; done
+        if [ "$VEILLE" = non ] && [ "$BARRE" = non ]; then (( appliquee )) && barre_retirer; return; fi
+        if [ "$BARRE" = oui ]; then (( appliquee )) || { barre_appliquer; appliquee=1; }
+        elif (( appliquee )); then barre_retirer; appliquee=0; fi
+
+        # un seul passage : état de chaque fenêtre
+        ROWS=(); now=()
+        while IFS='|' read -r s i w cmd id; do
+            ROWS+=("$s|$i|$w|$(etat_claude "$s" "$i" "$cmd")|$id")
+        done < <(tmux list-windows -a -F '#{session_name}|#{window_index}|#{window_name}|#{pane_current_command}|#{window_id}' 2>/dev/null)
+
+        if [ "$VEILLE" = oui ]; then
+            for r in "${ROWS[@]}"; do
+                IFS='|' read -r s i w et _ <<< "$r"
+                [ "$et" = approbation ] || continue
+                cle="$s:$i"; sig=$(extrait_lignes "$s" "$i" | cksum); now[$cle]=1
+                [ "${vu[$cle]}" = "$sig" ] && continue
+                ok=0
+                while IFS='|' read -r cli cs ci; do
+                    [ "$cs" = "$s" ] && [ "$ci" = "$i" ] && continue      # il regarde déjà cette fenêtre
+                    printf -v c '%q --alerte %q %q' "$SCRIPT" "$s" "$i"
+                    tmux display-popup -c "$cli" -E -w 92 -h 16 "$c" 2>/dev/null && ok=1
+                done < <(tmux list-clients -F '#{client_name}|#{client_session}|#{window_index}' 2>/dev/null)
+                (( ok )) && vu[$cle]=$sig
+            done
+            for cle in "${!vu[@]}"; do [ -n "${now[$cle]}" ] || unset 'vu[$cle]'; done
+        fi
+        (( appliquee )) && barre_maj
     done
 }
 
 veille_demarrer() {
     local pf="$CONF_DIR/veille.pid"
-    [ "$VEILLE" = non ] && return
+    [ "$VEILLE" = non ] && [ "$BARRE" = non ] && return
     if [ -f "$pf" ] && kill -0 "$(cat "$pf" 2>/dev/null)" 2>/dev/null; then return; fi
     mkdir -p "$CONF_DIR"
-    nohup setsid "$SCRIPT" --veille >/dev/null 2>&1 &
+    setsid nohup "$SCRIPT" --veille >/dev/null 2>&1 < /dev/null &
 }
 
 action_veille() {
@@ -1191,14 +1356,15 @@ action_veille() {
         MSG="Alertes d'approbation : activées (popup quand une autre fenêtre demande une réponse)."
     else
         VEILLE=non; sauver_reglage VEILLE non
-        [ -f "$CONF_DIR/veille.pid" ] && kill "$(cat "$CONF_DIR/veille.pid")" 2>/dev/null
         MSG="Alertes d'approbation : désactivées."
     fi
 }
 
 # ---------- Boucle principale ----------
 case "$1" in
-    --veille) veille; exit 0 ;;
+    --veille) trap - EXIT; veille; exit 0 ;;
+    --demarrer) trap - EXIT; veille_demarrer; exit 0 ;;     # sans sortie : run-shell afficherait tout ce qui est imprimé
+    --clic) trap - EXIT; case "$2" in t[0-9]*) aller_global "${2#t}" "$3" ;; esac; exit 0 ;;
     --alerte) alerte "$2" "$3" ;;
 esac
 
@@ -1271,8 +1437,8 @@ while true; do
             fi ;;
         $'\x7f'|$'\b')
             NUMBUF="${NUMBUF%?}" ;;
-        $'\e')
-            NUMBUF="" ;;
+        $'\e')    # Échap : efface un numéro en cours, sinon ferme le menu (le popup se ferme et on retombe sur l'onglet actif)
+            if [ -n "$NUMBUF" ]; then NUMBUF=""; else printf '\e[2J\e[H\e[?25h'; exit 0; fi ;;
         __tick) ;;
         n) action_nouvelle_session; printf '\e[2J' ;;
         e|E) action_renommer_ligne; printf '\e[2J' ;;
