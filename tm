@@ -682,10 +682,31 @@ souris_vers_touche() {
 }
 
 confirmer() {
-    local rep
-    printf '\n  %s%s%s (o/N) ' "$ROUGE" "$1" "$RST"
-    read -rsn1 rep
-    [[ "$rep" =~ ^[oOyY]$ ]]
+    # Boîte plein écran : question puis deux boutons [ o ] Oui / [ n ] Non, utilisables au clavier ET au toucher/souris
+    local cols q n res=1 by m b x y
+    read -r _ cols < <(stty size 2>/dev/null); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    q=$(printf '%s' "$1" | fold -s -w $(( cols - 4 )))
+    n=$(printf '%s\n' "$q" | wc -l)
+    printf '\e[2J\e[H\n'
+    while IFS= read -r l; do printf '  %s%s%s\n' "$ROUGE" "$l" "$RST"; done <<< "$q"
+    printf '\n  %s[ o ] Oui%s    %s[ n ] Non%s\n' "$BOLD$VERT" "$RST" "$BOLD$ROUGE" "$RST"
+    by=$(( n + 3 ))                                  # ligne d'écran des boutons
+    printf '\e[?1000h\e[?1006h'
+    while true; do
+        lire_touche
+        case "$KEY" in
+            o|O|y|Y) res=0; break ;;
+            n|N|""|$'\e') res=1; break ;;
+            MOUSE:*)
+                m="${KEY#MOUSE:}"; [[ "$m" == *M ]] || continue
+                IFS=';' read -r b x y <<< "${m%M}"
+                if [ "$b" = 0 ] && [ "$y" = "$by" ]; then
+                    if (( x >= 3 && x <= 12 )); then res=0; break; elif (( x >= 17 && x <= 26 )); then res=1; break; fi
+                fi ;;
+        esac
+    done
+    printf '\e[?1000l\e[?1006l'
+    return $res
 }
 
 # ---------- Actions ----------
@@ -1417,7 +1438,7 @@ barre_formats() {
     (( lvl < 2 )) && right+='#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] '
     (( lvl < 1 )) && right+='#{?#{e|>=:#{client_width},150},#[fg=colour245]#{@charge}  ,}'
     (( lvl < 2 )) && right+='#[fg=colour245]#{@heure} #[default] '
-    right+='#[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
+    right+='#[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255] ✕ Fermer #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
     ctx='#[fg=colour245] #{s|'"$HOME"'|~|:pane_current_path}  #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
     # Écran étroit (téléphone, < 80 col) : ligne 1 = numéros + nom de l'onglet actif seulement ; ligne 2 = boutons courts
     # (après Ctrl+b : rappel des touches). Chaque client voit la version qui lui convient (tmux compare #{client_width}).
@@ -1426,7 +1447,7 @@ barre_formats() {
     #   « + » remplace la ligne 2 par le choix [+ fenêtre] [+ session] (@plus, expire seul) ; « ☰ » ouvre le menu.
     local mob ctxc choices plusbtn xbtn menubtn hint
     ctxc='#[fg=colour245] #{=/-26/…:#{s|'"$HOME"'|~|:pane_current_path}} #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
-    choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  + fenêtre  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  + session  #[norange]#[default]'
+    choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  + fenêtre  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  + session  #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255]  ✕ Fermer  #[norange]#[default]'
     plusbtn='#[range=user|plus]#[bg=colour238]#[fg=colour255]  +  #[norange]#[default] '
     xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255]  ✕  #[norange]#[default] '
     menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold]  ☰  #[norange]#[default] '
@@ -1515,7 +1536,7 @@ calcul_layout() {
     local c="$1" rw
     found=0; ok=0; need=0
     for lvl in 0 1 2; do
-        rw=41; (( napp )) && rw=$(( rw + 18 ))
+        rw=52; (( napp )) && rw=$(( rw + 18 ))
         (( lvl < 2 )) && rw=$(( rw + 23 ))                     # Remote + heure
         (( lvl < 1 && c >= 150 )) && rw=$(( rw + 22 ))         # charge CPU/RAM
         for (( L = maxl; L >= lo; L-- )); do
@@ -1526,8 +1547,8 @@ calcul_layout() {
     done
     (( found )) && { ok=1; return; }
     lvl=2
-    for (( L = lo - 1; L >= 5; L-- )); do tabs_largeur "$L"; (( TW + 43 <= c )) && { ok=1; return; }; done
-    L=$(( maxl < 5 ? maxl : 5 )); tabs_largeur "$L"; need=$(( TW + 43 ))
+    for (( L = lo - 1; L >= 5; L-- )); do tabs_largeur "$L"; (( TW + 54 <= c )) && { ok=1; return; }; done
+    L=$(( maxl < 5 ? maxl : 5 )); tabs_largeur "$L"; need=$(( TW + 54 ))
 }
 
 barre_maj() {
@@ -1578,7 +1599,7 @@ barre_maj() {
         fi
     done
     # boutons de droite : largeurs 11 + 1 + 11 + 1 + 7 + 1 + 8 + 1 (mêmes que dans barre_formats)
-    hr='#[fg=colour245]Ctrl+b ▸  #[fg=colour220]#[bold]'"$(cellc 11 '[c]') $(cellc 11 '[C]') $(cellc 7 '[I]') $(cellc 8 '[m]') "'#[nobold]#[default]'
+    hr='#[fg=colour245]Ctrl+b ▸  #[fg=colour220]#[bold]'"$(cellc 11 '[c]') $(cellc 11 '[C]') $(cellc 7 '[I]') $(cellc 10 '[X]') $(cellc 8 '[m]') "'#[nobold]#[default]'
     if [ "$BAR_HL" != "$hl" ]; then tmux set -g @hints_l "$hl" 2>/dev/null; BAR_HL="$hl"; fi
     [ "$BAR_HR" = "$hr" ] || { tmux set -g @hints_r "$hr" 2>/dev/null; BAR_HR="$hr"; }
 
