@@ -1317,8 +1317,9 @@ barre_formats() {
     xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255]  ✕  #[norange]#[default] '
     menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold]  ☰  #[norange]#[default] '
     hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
-    mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}#[align=right]#{?client_prefix,,#{?#{@plus},$xbtn,$plusbtn}$menubtn}"
-    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c},#[align=left]#{E:@barre}#[align=right]$right}"
+    mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}"
+    # « + » et « ☰ » sont sur la ligne 1, à droite des onglets
+    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c}#[align=right]#{?#{@plus},$xbtn,$plusbtn}$menubtn,#[align=left]#{E:@barre}#[align=right]$right}"
     tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},$mob,#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
     tmux set -g status 2
     BAR_MODE="$lvl|$thr"
@@ -1443,6 +1444,7 @@ barre_maj() {
         calcul_layout "$cw"
     fi
     cwn=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk -v t="$thr" '$1 < t' | sort -n | head -n1); cwn=${cwn:-50}
+    cwn=$(( cwn - 12 ))                              # place réservée aux boutons « + » et « ☰ » à droite de la ligne 1
     [ "$BAR_MODE" = "$lvl|$thr" ] || barre_formats "$lvl" "$thr"
 
     # --- touches à presser (ligne 2 après Ctrl+b), alignées sous chaque onglet et chaque bouton ---
