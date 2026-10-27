@@ -1761,6 +1761,7 @@ maj_etat_raccourci
 if (( PREMIER )) && ! raccourci_installe; then installer_raccourci; fi
 veille_demarrer
 LASTMSG=""
+SCRIPT_MT=$(stat -c %Y "$SCRIPT" 2>/dev/null)
 printf '\e[2J'
 while true; do
     charger
@@ -1796,7 +1797,11 @@ while true; do
     lire_touche 3
     printf '\e[?1000l\e[?1006l'
     [[ "$KEY" == MOUSE:* ]] && souris_vers_touche "${KEY#MOUSE:}"
-    if [ "$KEY" = "__tick" ]; then MSG="$LASTMSG"; else LASTMSG=""; fi
+    if [ "$KEY" = "__tick" ]; then
+        MSG="$LASTMSG"
+        # Le script a été mis à jour pendant que le menu restait ouvert : on se relance avec le nouveau code
+        [ "$(stat -c %Y "$SCRIPT" 2>/dev/null)" = "$SCRIPT_MT" ] || { printf '\e[?1000l\e[?1006l'; exec "$SCRIPT"; }
+    else LASTMSG=""; fi
 
     # Mode fermeture : flèches pour viser la ligne, chiffres pour l'option
     if [ "$MODE" = fermer ]; then
