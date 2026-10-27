@@ -193,9 +193,9 @@ lancer_claude() {
         jamais) remote=0 ;;
         demander)
             if [ -z "$4" ]; then       # $4 non vide = pas de question (réouverture en lot)
-                printf '\n  Activer Remote Control ? %so%s oui · %sn%s non · ↵ = oui ' "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST"
-                lire_touche
-                case "$KEY" in ""|o) ;; *) remote=0 ;; esac
+                CH_K=(o n); CH_L=("Avec Remote Control" "Sans Remote Control"); CH_D=("" ""); CH_C=("" ""); CH_DEF=0
+                dialogue "Remote Control ?" "Piloter à distance (téléphone, claude.ai)" || REPONSE=n
+                [ "$REPONSE" = o ] || remote=0
             fi ;;
     esac
     # Sans --name, Claude invente un nom du genre « idees-6b » (session tmux + hasard). --name impose notre nom
@@ -224,29 +224,102 @@ claude_ouvert_dans() {
     echo "$out"
 }
 
+# dialogue <titre> <note> : boîte de choix plein écran, au clavier (touche, flèches + Entrée) ET au toucher/souris (un appui sur
+# la ligne = choix). Données : CH_K (clés) CH_L (libellés) CH_D (détail à droite) CH_C (couleur du détail) CH_DEF (ligne présélectionnée).
+# Résultat : REPONSE = clé choisie ; code 1 = annulé (Échap).
+dialogue() {
+    local titre="$1" note="$2" n=${#CH_K[@]} sel=${CH_DEF:-0} start=0 rows cols w x0 A vis i pad iw lw lab det key left fill out rc=1
+    local buf="" m b x y j hit ex cnt first aide
+    local -a RL=()
+    REPONSE=""
+    printf '\e[?25l\e[?1000h\e[?1006h'
+    while true; do
+        read -r rows cols < <(stty size 2>/dev/null)
+        [[ "$rows" =~ ^[0-9]+$ ]] || rows=24; [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+        w=$(( cols - 2 )); (( w > 64 )) && w=64; (( w < 24 )) && w=24
+        x0=$(( (cols - w) / 2 )); (( x0 < 0 )) && x0=0
+        iw=$(( w - 4 ))
+        A=$(( rows - 7 )); (( A < 2 )) && A=2
+        vis=$n; (( vis > A )) && vis=$A
+        (( sel < start )) && start=$sel
+        (( sel >= start + vis )) && start=$(( sel - vis + 1 ))
+        printf -v pad '%*s' "$x0" ''
+        printf '\e[2J\e[H'; LN=0; RL=()
+        rep "─" $(( w - ${#titre} - 5 )); lg "${pad}${CYAN}╭─${RST} ${BOLD}${titre}${RST} ${CYAN}${REP}╮${RST}"
+        padr "$note" $iw; lg "${pad}${CYAN}│${RST} ${DIM}${PAD}${RST} ${CYAN}│${RST}"
+        padr "" $iw;      lg "${pad}${CYAN}│${RST} ${PAD} ${CYAN}│${RST}"
+        for (( i = start; i < start + vis; i++ )); do
+            key="[${CH_K[$i]}]"; det="${CH_D[$i]}"
+            lw=$(( iw - 2 - ${#key} - 2 - ${#det} - (${#det} > 0 ? 1 : 0) )); (( lw < 4 )) && lw=4
+            padr "${CH_L[$i]}" $lw; lab="$PAD"
+            RL[$i]=$(( LN + 1 ))
+            if (( i == sel )); then
+                lg "${pad}${CYAN}│${RST} ${REV}${BOLD}▶ ${key}  ${lab}${det:+ $det}${RST} ${CYAN}│${RST}"
+            else
+                lg "${pad}${CYAN}│${RST}   ${VERT}${key}${RST}  ${lab}${det:+ ${CH_C[$i]}$det${RST}} ${CYAN}│${RST}"
+            fi
+        done
+        padr "" $iw; lg "${pad}${CYAN}│${RST} ${PAD} ${CYAN}│${RST}"
+        rep "─" $(( w - 2 )); lg "${pad}${CYAN}╰${REP}╯${RST}"
+        if (( cols < 76 )); then aide="Touchez une ligne · Échap = annuler"; else aide="↑↓ choisir · ↵ valider · touche = raccourci · Échap = annuler"; fi
+        lg "${pad} ${DIM}${aide:0:w - 2}${RST}"
+        printf '\e[J'
+        lire_touche
+        case "$KEY" in
+            $'\e[A'|$'\eOA') sel=$(( (sel - 1 + n) % n )); buf="" ;;
+            $'\e[B'|$'\eOB') sel=$(( (sel + 1) % n )); buf="" ;;
+            "") REPONSE="${CH_K[$sel]}"; rc=0; break ;;
+            $'\e'|q) rc=1; break ;;
+            MOUSE:*)
+                m="${KEY#MOUSE:}"; IFS=';' read -r b x y <<< "${m%[Mm]}"
+                [[ "$m" == *M ]] || continue
+                case "$b" in
+                    64) sel=$(( (sel - 1 + n) % n )) ;;
+                    65) sel=$(( (sel + 1) % n )) ;;
+                    0) for (( j = start; j < start + vis; j++ )); do
+                           [ "${RL[$j]}" = "$y" ] && { REPONSE="${CH_K[$j]}"; rc=0; break 2; }
+                       done ;;
+                esac ;;
+            *)
+                if [[ "$KEY" =~ ^[0-9]$ ]]; then              # numéros à 1 ou 2 chiffres : saut dès que c'est sans ambiguïté
+                    buf+="$KEY"; ex=-1; cnt=0; first=-1
+                    for (( j = 0; j < n; j++ )); do
+                        [[ "${CH_K[$j]}" == "$buf"* ]] && { cnt=$(( cnt + 1 )); (( first < 0 )) && first=$j; }
+                        [ "${CH_K[$j]}" = "$buf" ] && ex=$j
+                    done
+                    if (( cnt == 0 )); then buf="$KEY"
+                        for (( j = 0; j < n; j++ )); do [ "${CH_K[$j]}" = "$buf" ] && { ex=$j; first=$j; cnt=1; }; done
+                        (( cnt == 0 )) && buf=""
+                    fi
+                    (( first >= 0 )) && sel=$first
+                    (( ex >= 0 && cnt == 1 )) && { REPONSE="${CH_K[$ex]}"; rc=0; break; }
+                else
+                    for (( j = 0; j < n; j++ )); do [ "${CH_K[$j]}" = "$KEY" ] && { REPONSE="$KEY"; rc=0; break 2; }; done
+                fi ;;
+        esac
+    done
+    printf '\e[?1000l\e[?1006l\e[2J\e[H'
+    return $rc
+}
+
 # choisir_reprise <dossier> <défaut> -> RESUME = "" | --continue | --resume ; code 1 = annulé
 choisir_reprise() {
     RESUME=""
     a_conversation "$1" || return 0
-    # Deux Claude sur la même conversation : le second débranche le Remote Control du premier
-    local occ; occ=$(claude_ouvert_dans "$1")
+    local occ note; occ=$(claude_ouvert_dans "$1")
+    CH_K=(); CH_L=(); CH_D=(); CH_C=()
     if [ -n "$occ" ]; then
-        printf '\n  %sClaude tourne déjà dans ce dossier (%s) : continuer sa conversation le déconnecterait.%s' "$JAUNE" "$occ" "$RST"
-        printf '\n  %sr%s choisir · %sn%s nouvelle · ↵ = nouvelle · Échap annule ' "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST"
-        lire_touche
-        case "$KEY" in ""|n) ;; r) RESUME="--resume" ;; *) return 1 ;; esac
-        return 0
+        # Deux Claude sur la même conversation : le second débranche le Remote Control du premier
+        note="Claude tourne déjà ici ($occ) : continuer le déconnecterait"
+        CH_K=(n r); CH_L=("Nouvelle conversation" "Choisir une conversation"); CH_D=("conseillé" ""); CH_C=("$VERT" ""); CH_DEF=0
+    else
+        note="Une conversation existe déjà dans ce dossier"
+        CH_K=(c r n); CH_L=("Continuer la conversation" "Choisir une conversation" "Nouvelle conversation"); CH_D=("" "" ""); CH_C=("" "" "")
+        if [ -n "$2" ]; then CH_DEF=0; else CH_DEF=2; fi
     fi
-    printf '\n  Conversation existante : %sc%s continuer · %sr%s choisir · %sn%s nouvelle · ↵ = %s · Échap annule ' \
-        "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST" "$([ -n "$2" ] && echo continuer || echo nouvelle)"
-    lire_touche
-    case "$KEY" in
-        "") RESUME="$2" ;;
-        c)  RESUME="--continue" ;;
-        r)  RESUME="--resume" ;;
-        n)  ;;
-        *)  return 1 ;;
-    esac
+    dialogue "Reprendre ?" "$note" || return 1
+    case "$REPONSE" in c) RESUME="--continue" ;; r) RESUME="--resume" ;; esac
+    return 0
 }
 
 # Registre des sessions créées ici : permet de les rouvrir après une coupure (touche r)
@@ -718,57 +791,25 @@ action_nouvelle_session() {
     while IFS= read -r d; do
         projets+=("$d"); nom_p="${d##*/}"; (( ${#nom_p} > PW )) && PW=${#nom_p}
     done < <(projets_tries)
-    (( PW > 40 )) && PW=40
-    local tc; read -r _ tc < <(stty size 2>/dev/null)
-    if [[ "$tc" =~ ^[0-9]+$ ]] && (( tc < 76 )); then       # écran étroit : liste simple
-        printf '\n %sProjets%s\n' "$BOLD$CYAN" "$RST"
-        for k in "${!projets[@]}"; do
-            nom_p="${projets[$k]##*/}"
-            if tmux has-session -t "=${nom_p//[.:|]/-}" 2>/dev/null; then etat="${JAUNE}●${RST}"; else etat="${GRIS}○${RST}"; fi
-            padr "$nom_p" $(( tc - 9 )); printf ' %2d %s %s\n' "$((k + 1))" "$PAD" "$etat"
-        done
-        printf ' %sn%s Nouveau projet   %si%s Idées\n' "$VERT$BOLD" "$RST" "$VERT$BOLD" "$RST"
-    else
-    rep "─" 5; b1="$REP"; rep "─" $((PW + 2)); b2="$REP"; rep "─" $((TW + 2)); b3="$REP"
-    printf '\n  ┌%s┬%s┬%s┐\n' "$b1" "$b2" "$b3"
-    padr "PROJET" $PW; pp="$PAD"; padr "ÉTAT" $TW; tp="$PAD"
-    printf '  │ %s │ %s │ %s │\n' "${BOLD}  #${RST}" "${BOLD}${pp}${RST}" "${BOLD}${tp}${RST}"
-    printf '  ├%s┼%s┼%s┤\n' "$b1" "$b2" "$b3"
+    local etat
+    CH_K=(); CH_L=(); CH_D=(); CH_C=()
     for k in "${!projets[@]}"; do
         nom_p="${projets[$k]##*/}"
-        if tmux has-session -t "=${nom_p//[.:|]/-}" 2>/dev/null; then etat="session ouverte"; col="$JAUNE"; else etat="—"; col="$GRIS"; fi
-        printf -v np '%3d' "$((k + 1))"; padr "$nom_p" $PW; pp="$PAD"; padr "$etat" $TW; tp="$PAD"
-        printf '  │ %s │ %s │ %s │\n' "$np" "$pp" "${col}${tp}${RST}"
+        CH_K+=("$((k + 1))"); CH_L+=("$nom_p")
+        if tmux has-session -t "=${nom_p//[.:|]/-}" 2>/dev/null; then CH_D+=("● ouverte"); CH_C+=("$JAUNE"); else CH_D+=(""); CH_C+=(""); fi
     done
-    printf '  ├%s┼%s┼%s┤\n' "$b1" "$b2" "$b3"
-    padr "Nouveau projet (dossier vide)" $PW; pp="$PAD"; padr "" $TW; tp="$PAD"
-    printf '  │ %s │ %s │ %s │\n' "${VERT}${BOLD}  n${RST}" "$pp" "$tp"
-    padr "Idées, sans projet précis" $PW; pp="$PAD"
-    printf '  │ %s │ %s │ %s │\n' "${VERT}${BOLD}  i${RST}" "$pp" "$tp"
-    printf '  └%s┴%s┴%s┘\n' "$b1" "$b2" "$b3"
-    fi
-
-    local NB="" v tot=${#projets[@]}
-    dir=""
-    while true; do
-        printf '\r  Touche : n° projet · n nouveau · i idées · Échap  %s\e[K' "$NB"
-        lire_touche
-        case "$KEY" in
-            [0-9])
-                NB+="$KEY"; v=$((10#$NB))
-                (( v > tot )) && { NB="$KEY"; v=$((10#$NB)); }
-                if (( v < 1 || v > tot )); then NB=""; continue; fi
-                # Saut immédiat si aucun autre numéro ne peut commencer par ces chiffres
-                (( v * 10 > tot )) && { dir="${projets[$((v - 1))]}"; break; } ;;
-            "") (( v >= 1 && v <= tot )) && [ -n "$NB" ] && { dir="${projets[$((v - 1))]}"; break; } ;;
-            n|i) dir="$KEY"; break ;;
-            q|$'\e') MSG="Annulé."; return ;;
-        esac
-    done
+    CH_K+=(n); CH_L+=("+ Nouveau projet"); CH_D+=("dossier vide"); CH_C+=("$GRIS")
+    CH_K+=(i); CH_L+=("✎ Idées, sans projet"); CH_D+=(""); CH_C+=("")
+    CH_DEF=0
+    dialogue "Nouvelle session" "Choisis un projet" || { MSG="Annulé."; return; }
+    case "$REPONSE" in
+        n|i) dir="$REPONSE" ;;
+        *)   dir="${projets[$((REPONSE - 1))]}" ;;
+    esac
     if [ "$dir" = "n" ]; then
-        printf '\n'
+        printf '\e[2J\e[H\n  %sNouveau projet%s\n\n' "$BOLD$CYAN" "$RST"
         printf '\e[?25h'
-        read -e -r -p "  Nom du nouveau projet (vide = annuler) : " nom_p
+        read -e -r -p "  Nom (vide = annuler) : " nom_p
         printf '\e[?25l'
         [ -z "$nom_p" ] && { MSG="Annulé."; return; }
         if [[ ! "$nom_p" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then MSG="Nom de projet : lettres, chiffres, - et _ seulement."; return; fi
@@ -966,35 +1007,20 @@ fermer_propre() {
 
 # Sous-menu Réglages
 action_reglages() {
-    printf '\e[2J\e[H\n  %sRéglages%s\n\n' "$BOLD$CYAN" "$RST"
-    local rc; read -r _ rc < <(stty size 2>/dev/null)
-    if [[ "$rc" =~ ^[0-9]+$ ]] && (( rc < 76 )); then         # écran étroit : liste simple
-        printf ' %sm%s Remote : %s\n' "$VERT$BOLD" "$RST" "$REMOTE_MODE"
-        local pd="$PROJETS_DIR"; (( ${#pd} > rc - 14 )) && pd="…${pd: -$(( rc - 15 ))}"
-        printf ' %sc%s Dossier : %s\n' "$VERT$BOLD" "$RST" "$pd"
-        printf ' %st%s Raccourci Ctrl+b m\n' "$VERT$BOLD" "$RST"
-        printf ' %sb%s Barre d'"'"'onglets : %s\n' "$VERT$BOLD" "$RST" "$BARRE"
-        printf ' %sa%s Alertes : %s\n' "$VERT$BOLD" "$RST" "$VEILLE"
-        printf ' %sh%s Aide-mémoire\n' "$VERT$BOLD" "$RST"
-    else
-    printf '  ┌─────┬───────────────────────────┬──────────────────────────────────┐\n'
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}m${RST}" "Remote Control" "${REMOTE_MODE} (change à chaque appui)"
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}c${RST}" "Dossier des projets" "${PROJETS_DIR:0:32}"
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}t${RST}" "Raccourci Ctrl+b m" "$ETAT_PLAIN"
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}b${RST}" "Barre d'onglets" "${BARRE} (en haut, toutes sessions)"
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}a${RST}" "Alertes d'approbation" "${VEILLE} (popup d'une autre fenêtre)"
-    printf '  │ %s │ %-25s │ %-32s │\n' "${VERT}${BOLD}h${RST}" "Aide-mémoire tmux" "raccourcis Ctrl+b"
-    printf '  └─────┴───────────────────────────┴──────────────────────────────────┘\n'
-    fi
-    printf '\n  Touche (Échap = retour) '
-    lire_touche
-    case "$KEY" in
+    local pd="$PROJETS_DIR"; (( ${#pd} > 28 )) && pd="…${pd: -27}"
+    CH_K=(m c t b a h)
+    CH_L=("Remote Control" "Dossier des projets" "Raccourci Ctrl+b m" "Barre d'onglets" "Alertes d'approbation" "Aide-mémoire tmux")
+    CH_D=("$REMOTE_MODE" "$pd" "${ETAT_PLAIN//[✔]/ok}" "$BARRE" "$VEILLE" "")
+    CH_C=("$VERT" "$GRIS" "$GRIS" "$VERT" "$VERT" "")
+    CH_DEF=0
+    dialogue "Réglages" "Touchez un réglage pour le changer" || return
+    case "$REPONSE" in
         m) action_remote ;;
-        c) printf '\e[2J\e[H'; configurer_projets && MSG="Dossier des projets : $PROJETS_DIR" ;;
-        t|T) installer_raccourci ;;
-        a|A) action_veille ;;
-        b|B) action_barre ;;
-        h|H) aide_memoire ;;
+        c) printf '\\e[2J\\e[H'; configurer_projets && MSG="Dossier des projets : $PROJETS_DIR" ;;
+        t) installer_raccourci ;;
+        a) action_veille ;;
+        b) action_barre ;;
+        h) aide_memoire ;;
     esac
 }
 
