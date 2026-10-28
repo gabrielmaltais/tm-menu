@@ -1266,13 +1266,47 @@ fi_claude() {
         fi_ligne "Période" "${CV[debut]} → ${CV[fin]}"
         fi_ligne "Échanges" "${CV[msgs]} message(s) · ${CV[appels]} appel(s) au modèle"
         mdl="${CV[modele]}"
-        pct=""; [[ "$mdl" == *1m* ]] && pct=" (~$(( ${CV[ctx]:-0} * 100 / 1000000 )) % de 1 M)" || pct=" (~$(( ${CV[ctx]:-0} * 100 / 200000 )) % de 200 k, estimation)"
+        pct=""; [[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && pct=" (~$(( ${CV[ctx]:-0} * 100 / 1000000 )) % de 1 M)" || pct=" (~$(( ${CV[ctx]:-0} * 100 / 200000 )) % de 200 k, estimation)"
         fi_ligne "Modèle" "${mdl:-—} · Claude Code ${CV[version]:-?}"
+        local cp=$(( ${CV[ctx]:-0} * 100 / $([[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && echo 1000000 || echo 200000) )) cb="" cn
+        (( cp > 100 )) && cp=100; cn=$(( (cp + 2) / 5 ))
+        for (( cb_i = 1; cb_i <= 20; cb_i++ )); do (( cb_i <= cn )) && cb+="█" || cb+="░"; done
+        fi_ligne "Remplissage" "$cb $cp %"
         fi_ligne "Contexte" "$(ktok "${CV[ctx]:-0}") tokens$pct · sorties cumulées $(ktok "${CV[sortie]:-0}")"
         fi_ligne "Skills / cmd" "${CV[skills]:-aucun}"
         fi_ligne "Outils" "${CV[outils]:-aucun}"
         fi_ligne "Permissions" "${CV[mode]:-—} · Remote Control : $([ "${CV[remote]}" = 1 ] && echo oui || echo non)"
+        fi_titre "UTILISATION GLOBALE (toutes les conversations)"
+        usage_globale
     fi
+}
+
+# usage_globale : tokens (entrée+cache écrit / cache lu / sortie) sur aujourd'hui et 7 jours, tous projets (un appel = un message.id)
+usage_globale() {
+    local l
+    while read -r l; do fi_ligne "${l%%|*}" "${l#*|}"; done < <(python3 -I - <<'PY' 2>/dev/null
+import glob, json, os, time, datetime
+now = time.time()
+mid = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+k = lambda n: ('%.1f M' % (n / 1e6)) if n >= 1e6 else ('%d k' % (n // 1000))
+tot = {'Aujourd\'hui': [0, 0, 0, 0, mid], '7 jours': [0, 0, 0, 0, now - 7 * 86400]}
+for f in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')):
+    if os.path.getmtime(f) < now - 7 * 86400: continue
+    seen = set()
+    for l in open(f, errors='replace'):
+        if '"usage"' not in l: continue
+        try: e = json.loads(l); m = e['message']; u = m['usage']; ts = datetime.datetime.fromisoformat(e['timestamp'].replace('Z', '+00:00')).timestamp()
+        except Exception: continue
+        if m.get('id') in seen: continue
+        seen.add(m.get('id'))
+        for v in tot.values():
+            if ts >= v[4]:
+                v[0] += (u.get('input_tokens') or 0) + (u.get('cache_creation_input_tokens') or 0)
+                v[1] += u.get('cache_read_input_tokens') or 0; v[2] += u.get('output_tokens') or 0; v[3] += 1
+for n, v in tot.items():
+    print('%s|%d appel(s) · entrée %s · cache lu %s · sortie %s' % (n, v[3], k(v[0]), k(v[1]), k(v[2])))
+PY
+)
 }
 
 fiche_fenetre() {
@@ -1305,6 +1339,62 @@ fiche_session() {
     dir=$(tmux display-message -p -t "=$s:$i" '#{pane_current_path}' 2>/dev/null)
     fi_projet "${dir:-$HOME}"
     printf '\n  %sSélectionne une fenêtre (ligne ├ └) puis i pour les détails de sa conversation.%s\n' "$DIM" "$RST"
+}
+
+# ecran_usage : écran « Utilisation » (contexte de la fenêtre visée, session 5 h, limite hebdomadaire) ; p = fiche détaillée, q = fermer
+ecran_usage() {
+    local cols w=30 s i wid ctx=0 win=200000 cp qs qp qr wk wp wr rest m b x y by="" mdl
+    local -a J=(dim. lun. mar. mer. jeu. ven. sam.)
+    read -r _ cols < <(stty size 2>/dev/null); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    (( cols - 6 < w )) && w=$(( cols - 6 ))
+    IFS='|' read -r s i _ <<< "${ITEMS[$SEL]}"
+    wid=$(tmux display-message -p -t "=$s:$i" '#{window_id}' 2>/dev/null)
+    read -r ctx mdl < <(python3 -I - "$wid" <<'PY' 2>/dev/null
+import glob, json, os, re, sys
+h = os.path.expanduser('~/.claude')
+for f in glob.glob(h + '/sessions/*.json'):
+    try:
+        e = json.load(open(f))
+        if not (os.path.isdir('/proc/%s' % e['pid']) and (e.get('tmux') or '').split(':')[-1].split('.')[0] == sys.argv[1]): continue
+        t = '%s/projects/%s/%s.jsonl' % (h, re.sub('[^A-Za-z0-9]', '-', e.get('cwd', '')), e.get('sessionId'))
+        with open(t, 'rb') as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 400000)); lines = fh.read().decode('utf-8', 'replace').splitlines()
+        for l in reversed(lines):
+            try: m = json.loads(l).get('message')
+            except Exception: continue
+            u = isinstance(m, dict) and m.get('usage')
+            c = u and sum(u.get(k, 0) or 0 for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
+            if c: print(c, m.get('model', 'x')); sys.exit()
+    except SystemExit: raise
+    except Exception: pass
+PY
+)
+    ctx=${ctx:-0}; [[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && win=1000000
+    cp=$(( ctx * 100 / win ))
+    qs=$(quota_lire five_hour); qp=${qs%%|*}; qr=${qs##*|}
+    wk=$(quota_lire seven_day); wp=${wk%%|*}; wr=${wk##*|}
+    while true; do
+        printf '\e[2J\e[H\n  %s◆ Utilisation%s\n' "$BOLD$CYAN" "$RST"
+        printf '\n  %sFenêtre de contexte%s  %s %% utilisé\n  %s\n  %s%s sur %s jetons%s\n' "$BOLD" "$RST" "$cp" "$(barre_pct "$cp" "$w")" "$GRIS" "$(ktok "$ctx")" "$( ((win == 1000000)) && echo '1 M' || echo '200 k')" "$RST"
+        if [ -n "$qp" ]; then
+            rest=$(( qr - $(date +%s) ))
+            printf '\n  %sSession actuelle%s  %s %% utilisé\n  %s\n  %sRéinitialisation dans %d h %02d min%s\n' "$BOLD" "$RST" "$qp" "$(barre_pct "$qp" "$w")" "$GRIS" $(( rest / 3600 )) $(( rest % 3600 / 60 )) "$RST"
+        else printf '\n  %sSession actuelle : pas encore de données (apparaît après la prochaine réponse de Claude).%s\n' "$GRIS" "$RST"; fi
+        if [ -n "$wp" ]; then
+            printf '\n  %sLimite hebdomadaire%s  %s %% utilisé\n  %s\n  %sRéinitialisation : %s %s%s\n' "$BOLD" "$RST" "$wp" "$(barre_pct "$wp" "$w")" "$GRIS" "${J[$(TZ=${FUSEAU:-UTC} date -d "@$wr" +%w)]}" "$(TZ=${FUSEAU:-UTC} date -d "@$wr" '+%-H h %M')" "$RST"
+        fi
+        printf '\n  %s[ p ] Plus de détails%s    %s[ q ] Fermer%s\n' "$BOLD$CYAN" "$RST" "$BOLD$ROUGE" "$RST"
+        printf '\e[6n'; IFS='[;' read -rsd R _ by _; by=$(( by - 1 ))      # ligne d'écran des boutons
+        printf '\e[?1000h\e[?1006h'; lire_touche 30; printf '\e[?1000l\e[?1006l'
+        case "$KEY" in
+            p|P) action_infos ;;
+            q|Q|$'\e'|"") return ;;
+            MOUSE:*) m="${KEY#MOUSE:}"; [[ "$m" == *M ]] || continue
+                IFS=';' read -r b x y <<< "${m%M}"
+                [ "$b" = 0 ] && [ "$y" = "$by" ] || continue
+                if (( x >= 3 && x <= 22 )); then action_infos; elif (( x >= 27 )); then return; fi ;;
+        esac
+    done
 }
 
 action_infos() {
@@ -1423,6 +1513,77 @@ remote_dot() {
     esac
 }
 
+# mini_barre <pct> : MINI = 4 cases colorées + pourcentage, pour la barre d'état tmux
+mini_barre() {
+    local p=$1 n f b="" c=colour78
+    (( p >= 60 )) && c=colour220; (( p >= 85 )) && c=colour196
+    n=$(( (p * 4 + 50) / 100 ))
+    for (( f = 1; f <= 4; f++ )); do (( f <= n )) && b+="▰" || b+="▱"; done
+    MINI="#[fg=$c]$b#[fg=colour245]$p%"
+}
+
+# remote_fenetres : pose sur chaque fenêtre @remote=oui|non (bridgeSessionId dans ~/.claude/sessions/<pid>.json) et @ctxb
+# (barre de progression du contexte, lue dans la fin du .jsonl de la conversation ; 200 k, ou 1 M si le modèle contient « 1m »)
+remote_fenetres() {
+    local out w r pct v
+    out=$(python3 -I - <<'PY' 2>/dev/null
+import glob, json, os, re
+h = os.path.expanduser('~/.claude')
+for f in glob.glob(h + '/sessions/*.json'):
+    try:
+        e = json.load(open(f))
+        if not (os.path.isdir('/proc/%s' % e['pid']) and e.get('tmux')): continue
+        w = e['tmux'].split(':')[1].split('.')[0]
+        pct = -1
+        t = '%s/projects/%s/%s.jsonl' % (h, re.sub('[^A-Za-z0-9]', '-', e.get('cwd', '')), e.get('sessionId'))
+        if os.path.exists(t):
+            with open(t, 'rb') as fh:
+                fh.seek(0, 2); fh.seek(max(0, fh.tell() - 400000))
+                lines = fh.read().decode('utf-8', 'replace').splitlines()
+            for l in reversed(lines):
+                try: m = json.loads(l).get('message')
+                except Exception: continue
+                u = isinstance(m, dict) and m.get('usage')
+                if not u: continue
+                c = sum(u.get(k, 0) or 0 for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
+                if c <= 0: continue
+                pct = min(100, c * 100 // (1000000 if re.search(r'1m|-5-', str(m.get('model', '')).lower()) else 200000))
+                break
+        print(w, 'oui' if e.get('bridgeSessionId') else 'non', pct)
+    except Exception: pass
+PY
+)
+    [ "$BAR_RF" = "$out" ] && return
+    BAR_RF="$out"
+    while read -r w; do
+        r=non; pct=-1
+        v=$(grep -m1 "^$w " <<< "$out"); [ -n "$v" ] && read -r _ r pct <<< "$v"
+        tmux set -w -t "$w" @remote "$r" 2>/dev/null
+        if (( pct < 0 )); then tmux set -wu -t "$w" @ctxb 2>/dev/null; continue; fi
+        mini_barre "$pct"; tmux set -w -t "$w" @ctxb "#[fg=colour245]C$MINI" 2>/dev/null
+    done < <(tmux list-windows -a -F '#{window_id}' 2>/dev/null)
+}
+
+# quota_lire <clé> : « pct|reset » de ~/.config/tm/quota.json (écrit par statusline.sh), vide si absent ou périmé (reset passé)
+quota_lire() {
+    python3 -I - "$1" <<'PY' 2>/dev/null
+import json, os, sys, time
+try:
+    q = json.load(open(os.path.expanduser('~/.config/tm/quota.json')))[sys.argv[1]]
+    if q['resets_at'] > time.time(): print('%d|%d' % (round(q['used_percentage']), q['resets_at']))
+except Exception: pass
+PY
+}
+
+# barre_pct <pct> <largeur> : barre de progression colorée (vert < 60, jaune < 85, rouge)
+barre_pct() {
+    local p=$1 w=$2 n f c b=""
+    (( p > 100 )) && p=100; n=$(( (p * w + 50) / 100 ))
+    c=$VERT; (( p >= 60 )) && c=$JAUNE; (( p >= 85 )) && c=$ROUGE
+    for (( f = 1; f <= w; f++ )); do (( f <= n )) && b+="█" || b+="${GRIS}░${RST}${c}"; done
+    printf '%s%s%s' "$c" "$b" "$RST"
+}
+
 # barre_indic : heure (fuseau FUSEAU), indicateur Remote, charge CPU / RAM du serveur
 barre_indic() {
     local h rem l1 mem col ch pl
@@ -1434,6 +1595,10 @@ barre_indic() {
     col="colour245"; (( ${mem:-0} >= 75 )) && col="colour220"; (( ${mem:-0} >= 90 )) && col="colour196"
     ch="CPU ${l1:-?} · RAM #[fg=$col]${mem:-?}%"
     if [ "$BAR_CH" != "$ch" ]; then tmux set -g @charge "$ch" 2>/dev/null; BAR_CH="$ch"; fi
+    remote_fenetres
+    local qs qp qb; qs=$(quota_lire five_hour); qp=${qs%%|*}
+    if [ -n "$qp" ]; then mini_barre "$qp"; qb="#[fg=colour245]S$MINI"; else qb=""; fi
+    [ "$BAR_Q" = "$qb" ] || { if [ -n "$qb" ]; then tmux set -g @quota "$qb" 2>/dev/null; else tmux set -gu @quota 2>/dev/null; fi; BAR_Q="$qb"; }
     if [ "$BAR_H" != "$h" ]; then tmux set -g @heure "$h" 2>/dev/null; BAR_H="$h"; fi
     if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; tmux set -g @rem_c "$(remote_dot)" 2>/dev/null; BAR_REM="$rem"; fi
 }
@@ -1450,9 +1615,9 @@ clic_barre() {
                  tmux display-message -c "$c" "Remote Control : $REMOTE_MODE" 2>/dev/null ;;
         plus)    tmux set -g @plus "$(date +%s)" 2>/dev/null ;;            # ouvre le choix « + fenêtre / + session »
         plusx)   tmux set -gu @plus 2>/dev/null ;;
-        menu|fen|sess|info|fermer)
+        menu|fen|sess|info|ctx|fermer)
                  tmux set -gu @plus 2>/dev/null
-                 case "$z" in fen) auto=w ;; sess) auto=n ;; info) auto=i ;; fermer) auto=f ;; *) auto="" ;; esac
+                 case "$z" in fen) auto=w ;; sess) auto=n ;; info) auto=i ;; ctx) auto=u ;; fermer) auto=f ;; *) auto="" ;; esac
                  d=$(tmux display-message -c "$c" -p '#{pane_current_path}' 2>/dev/null)
                  cur=$(tmux display-message -c "$c" -p '#{session_name}|#{window_index}' 2>/dev/null)
                  printf -v cmd 'env TM_AUTO=%s TM_CUR=%q %q' "$auto" "$cur" "$SCRIPT"
@@ -1491,15 +1656,15 @@ barre_formats() {
     #   ligne 1 = onglets ; ligne 2 = dossier + branche à gauche, « + » et « ☰ » à droite.
     #   « + » remplace la ligne 2 par le choix [+ fenêtre] [+ session] (@plus, expire seul) ; « ☰ » ouvre le menu.
     local mob ctxc choices plusbtn xbtn menubtn hint
-    ctxc='#[fg=colour245] #{=/-26/…:#{s|'"$HOME"'|~|:pane_current_path}} #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
+    ctxc='#[fg=colour245] #{=/-14/…:#{s|'"$HOME"'|~|:pane_current_path}} #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
     choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  + fenêtre  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  + session  #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255]  ✕ Fermer  #[norange]#[default]'
-    plusbtn='#[range=user|plus]#[bg=colour238]#[fg=colour255]  +  #[norange]#[default] '
-    xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255]  ✕  #[norange]#[default] '
-    menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold]  ☰  #[norange]#[default] '
+    plusbtn='#[range=user|plus]#[bg=colour238]#[fg=colour255] + #[norange]#[default] '
+    xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255] ✕ #[norange]#[default] '
+    menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ #[norange]#[default] '
     hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
-    mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}"
+    mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}#{?#{||:#{client_prefix},#{@plus}},,#[align=right]#[range=user|ctx]#{?#{@ctxb},#{@ctxb} ,}#{?#{@quota},#{@quota} ,}#[norange]#{?#{==:#{@remote},oui},#[fg=colour78]R●,#[fg=colour243]R○} #[default] }"
     # « + » et « ☰ » sont sur la ligne 1, à droite des onglets
-    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c}#[align=right]#{?#{@plus},$xbtn,$plusbtn}$menubtn,#[align=left]#{E:@barre}#[align=right]$right}"
+    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c}#[align=right]#{?#{@plus},$xbtn,$plusbtn}$menubtn#[fg=colour245]#{@heure}#[default],#[align=left]#{E:@barre}#[align=right]$right}"
     tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},$mob,#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
     tmux set -g status 2
     BAR_MODE="$lvl|$thr"
@@ -1554,7 +1719,7 @@ barre_retirer() {
     tmux bind-key -n MouseDown1Status select-window -t= 2>/dev/null
     tmux bind-key c new-window 2>/dev/null; tmux unbind-key C 2>/dev/null; tmux unbind-key I 2>/dev/null; tmux unbind-key X 2>/dev/null   # raccourcis d'origine
     tmux set -gu @appr 2>/dev/null; tmux set -gu @barre 2>/dev/null; tmux set -gu @appr_cible 2>/dev/null
-    tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null; tmux set -gu @charge 2>/dev/null
+    tmux set -gu @quota 2>/dev/null; tmux set -gu @heure 2>/dev/null; tmux set -gu @rem 2>/dev/null; tmux set -gu @charge 2>/dev/null
     tmux set -gu @barre_c 2>/dev/null; tmux set -gu @rem_c 2>/dev/null; tmux set -gu @plus 2>/dev/null
     for ss in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do tmux set -u -t "=$ss:" @autres 2>/dev/null; done      # restes d'anciennes versions
     for w in $(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null); do
@@ -1624,7 +1789,7 @@ barre_maj() {
         calcul_layout "$cw"
     fi
     cwn=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk -v t="$thr" '$1 < t' | sort -n | head -n1); cwn=${cwn:-50}
-    cwn=$(( cwn - 12 ))                              # place réservée aux boutons « + » et « ☰ » à droite de la ligne 1
+    cwn=$(( cwn - 14 ))                              # place réservée aux boutons « + » et « ☰ » à droite de la ligne 1
     [ "$BAR_MODE" = "$lvl|$thr" ] || barre_formats "$lvl" "$thr"
 
     # --- touches à presser (ligne 2 après Ctrl+b), alignées sous chaque onglet et chaque bouton ---
@@ -1853,6 +2018,7 @@ while true; do
             w) action_nouvelle_fenetre ;;
             n) action_nouvelle_session ;;
             i) action_infos; printf '\e[2J\e[H\e[?25h'; exit 0 ;;      # fiche seule, puis on referme le popup
+            u) ecran_usage; printf '\e[2J\e[H\e[?25h'; exit 0 ;;
             f) MODE=fermer ;;
         esac
         printf '\e[2J'
