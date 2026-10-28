@@ -1,31 +1,26 @@
 # NOTES — tm-menu (reprise)
 
-Mis à jour : 2026-10-27, fin de journée. Détail complet des fonctions et pièges : `CLAUDE.md`. Dernier commit poussé : `ec4e247` (avant cette note).
+Mis à jour : 2026-10-27, fin de session. Détail des fonctions et pièges : `CLAUDE.md`. Source de vérité = `/usr/local/bin/tm` (copie : `cp /usr/local/bin/tm ~/projets/tm-menu/tm`).
 
-## Fait aujourd'hui
-- Script bash unique `tm` (`/usr/local/bin/tm`, copie versionnée ici) : menu en arbre sessions/fenêtres, reprise de conversation, fiche `i`, approbations (colonne, popup, réponse a/d), veille en arrière-plan.
-- Barre d'état tmux cliquable, 2 lignes fixes : bureau (onglets + indicateurs/boutons) et présentation mobile (onglets, `+`, `☰`, dossier/branche), choisie par client selon la largeur. `Ctrl+b` affiche les touches alignées sous les onglets/boutons.
-- Menu étroit (< 76 col) et dialogues de choix plein écran cliquables (projet, reprise, Remote, réglages, confirmation Oui/Non).
-- Fermeture : propre (notes + commit/push) ou sans sauver (Échap + `/exit` à Claude avant de tuer : évite les sessions Remote fantômes dans claude.ai).
-- Nom de session Claude imposé avec `--name "<fenêtre> (JJ/MM HHhMM)"`.
-- Dépôt GitHub privé : https://github.com/gabrielmaltais/tm-menu (branche `main`).
+## Fait
+- Barre bureau et mobile : heure tout à droite ligne 1, barres Ctx / Sess / Sem + `R●` ligne 2, clic = écran « Utilisation ». Quotas via `statusLine` (`statusline.sh` → `~/.config/tm/quota.json`).
+- Fermer : dialogue `dialogue_fermer` (fenêtre 1-3, session 4-5, `g`, `Z`), `✕` rouge sur mobile.
+- i18n FR/EN (`LANGUE`, menu `o` → Langue), README.md (EN, défaut) + README.fr.md, captures `docs/img/` et `docs/img/fr/`.
+- Corrections : conversation vide → `C 0%` ; fenêtre 5 h absente de `quota.json` → `S 0%`.
+- Barre sur 3 lignes (mobile) : cause probable = `▰▱` affichés sur 2 colonnes → débordement de la ligne 2. `mini_barre` utilise maintenant `━` / `─`.
 
-## Reste à faire / à valider
-- Tout est testé sur banc isolé avec un faux Claude : **valider avec le vrai Claude** (détection état « esc to interrupt », approbation « 1. Yes / N. No », fermeture propre, `--name` + `--remote-control`).
-- Valider sur téléphone : menu étroit, barre mobile, dialogues au toucher, bouton `✕ Fermer`.
-- Fermeture d'une fenêtre « fantôme » : Gabriel a signalé une fenêtre qu'il croyait fermée ; cause probable = session Remote restée côté claude.ai (corrigé par `/exit`) — à confirmer, sinon demander une capture.
-- Un ancien menu `tm` lancé à 15:29 sur `/dev/tty1` garde l'ancien code (pas d'auto-rechargement) : le quitter (`q`) et relancer.
-- Limite connue : séparateur de groupes absent en mode défilement du menu large.
-- Idée non faite : rendre `Z` « Tout fermer » aussi clair sur mobile (bouton) ; réglage pour revenir à une barre 1 ligne.
+## Reste à faire
+- Vérifier sur le téléphone que la 3e ligne ne revient plus (sinon autre cause : chercher).
+- Refaire les captures du README (elles montrent encore `▰▱`).
+- Écran Utilisation : affiche « Réinitialisation dans 0 h 00 min » si 5 h absente (cosmétique).
+- Valider avec le vrai Claude : états travaille/approbation, fermeture propre, `--remote-control`.
 
 ## Décisions
-- Source de vérité = `/usr/local/bin/tm` ; copier avec `cp /usr/local/bin/tm ~/projets/tm-menu/tm`. Sauvegarde avant modification : `cp /usr/local/bin/tm /usr/local/bin/tm.avant-<sujet>`.
-- Barre toujours 2 lignes (changer la hauteur redimensionne les panneaux et Claude se redessine mal).
-- Pas de création multiple de sessions/fenêtres.
+- Codes internes (travaille, toujours, oui…) restent en français, traduits à l'affichage seulement. Commentaires et CLAUDE.md restent en français.
+- Pas de clic pour basculer Remote ; juste l'indicateur R●/R○.
 
 ## Points d'attention
-- Banc de test : jamais le vrai `HOME` ; toujours `env -u TMUX TMUX_TMPDIR=<tmp> …` ; tuer les veilles du banc par `HOME=` avant relance ; jamais `pkill -f "tm --veille"`.
-- Après modification de `tm` : relancer la veille (`kill $(cat ~/.config/tm/veille.pid)` puis `setsid nohup tm --veille &`).
-- Deux Claude sur la même conversation = Remote Control débranché (garde `claude_ouvert_dans`).
-- `display-popup` n'expanse pas les formats : passer par `run-shell -b "tm --clic …"`.
-- `git add -A` a déjà ajouté un dépôt imbriqué `.claude/worktrees` : utiliser `git add <fichiers>`.
+- Après toute modif de `tm` : `kill $(cat ~/.config/tm/veille.pid)`, `sleep 3`, `tm --demarrer`.
+- Banc de test : jamais le vrai HOME ; `env -u TMUX` ; sockets courts (`TMUX_TMPDIR=/tmp/tmb`).
+- Jamais `pkill -f "tmux -L outer"` ni `pkill -f "tm --veille"`.
+- `settings.json` (statusLine) non versionné ; sauvegarde `settings.json.avant-tm`.

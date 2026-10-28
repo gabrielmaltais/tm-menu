@@ -36,6 +36,270 @@ esac
 RST=$'\e[0m'; BOLD=$'\e[1m'; DIM=$'\e[2m'; REV=$'\e[7m'
 VERT=$'\e[32m'; JAUNE=$'\e[33m'; ROUGE=$'\e[31m'; CYAN=$'\e[36m'; GRIS=$'\e[90m'
 
+# ---------- Langue : LANGUE=fr|en dans la config (défaut : d'après la locale) ----------
+shopt -u patsub_replacement 2>/dev/null
+[ -n "$LANGUE" ] || case "${LC_ALL:-$LANG}" in fr*) LANGUE=fr ;; *) LANGUE=en ;; esac
+# t <texte français> [args…] : texte dans la langue choisie ; {1} {2}… sont remplacés par les arguments
+declare -A EN=(
+    ['  %s:%s — Claude ne tourne pas, rien à sauvegarder.\n']='  %s:%s — Claude is not running, nothing to save.\n'
+    ['  %s:%s — consigne envoyée à Claude…\n']='  %s:%s — instructions sent to Claude…\n'
+    ['  %sChaque session/fenêtre créée ici lance : %s %s <projet>-<n>%s\n']='  %sEach session/window created here runs: %s %s <project>-<n>%s\n'
+    ['  %sRappel : appuie sur Ctrl+b, RELÂCHE, puis sur la touche suivante.%s\n']='  %sReminder: press Ctrl+b, RELEASE, then press the next key.%s\n'
+    ['  '\''{1}'\'' n'\''existe pas. Le créer ? (o/N) ']='  '\''{1}'\'' does not exist. Create it? (y/N) '
+    ['  Configuration annulée.']='  Setup cancelled.'
+    ['  Dossier des projets (vide = annuler) : ']='  Projects folder (empty = cancel): '
+    ['  Fiche · q = revenir · ↑↓ = défiler']='  Details · q = back · ↑↓ = scroll'
+    ['  Nom (vide = annuler) : ']='  Name (empty = cancel): '
+    ['  Nouveau nom de la fenêtre (vide = annuler) : ']='  New window name (empty = cancel): '
+    ['  Nouveau nom de la session (vide = annuler) : ']='  New session name (empty = cancel): '
+    ['  Numéro : {1}{2}{3}  (Entrée pour valider)']='  Number: {1}{2}{3}  (Enter to confirm)'
+    ['  {1}Aucune session active. Appuie sur n pour en créer une.{2}']='  {1}No active session. Press n to create one.{2}'
+    ['  {1}Aucune session active. n = nouvelle · r = rouvrir les {2} session(s) précédente(s).{3}']='  {1}No active session. n = new · r = reopen the {2} previous session(s).{3}'
+    ['  {1}{2}◆ Claude · tmux{3}   {4}{5} session(s) · {6} fenêtre(s) · Remote : {7}{8}']='  {1}{2}◆ Claude · tmux{3}   {4}{5} session(s) · {6} window(s) · Remote: {7}{8}'
+    ['  {1}{2}⚠ {3} demande(s) en attente de réponse{4} {5}— curseur sur la fenêtre : {6}{7}{8}a{9}{10} approuver · {11}{12}{13}d{14}{15} refuser · {16}{17}{18}↵{19}{20} y aller{21}']='  {1}{2}⚠ {3} request(s) waiting for an answer{4} {5}— cursor on the window: {6}{7}{8}a{9}{10} approve · {11}{12}{13}d{14}{15} deny · {16}{17}{18}↵{19}{20} go there{21}'
+    ['  {1}… et {2} autre(s){3}']='  {1}… and {2} more{3}'
+    ['  {1}▲ {2} de plus au-dessus{3}']='  {1}▲ {2} more above{3}'
+    ['  {1}▼ {2} de plus en dessous{3}']='  {1}▼ {2} more below{3}'
+    [' (c'\''est ta session actuelle)']=' (this is your current session)'
+    [' (tmux < 3.2 : le menu s'\''ouvre dans une fenêtre dédiée)']=' (tmux < 3.2: the menu opens in a dedicated window)'
+    [' (~{1} % de 200 k, estimation)']=' (~{1} % of 200 k, estimate)'
+    [' Numéro : {1}{2}{3}']=' Number: {1}{2}{3}'
+    [' {1}Aucune session. n = nouvelle{2}']=' {1}No session. n = new{2}'
+    [' {1}{2}Fermer :{3} {4}']=' {1}{2}Close:{3} {4}'
+    [' {1}{2}⚠ {3} en attente{4} {5}a oui · d non{6}']=' {1}{2}⚠ {3} waiting{4} {5}a yes · d no{6}'
+    ['+ Nouveau projet']='+ New project'
+    ['+ fenêtre']='+ window'
+    ['+ session']='+ session'
+    ['ACTIVITÉ']='ACTIVITY'
+    ['Abandonné : fenêtre {1}:{2} laissée ouverte.']='Aborted: window {1}:{2} left open.'
+    ['Activité']='Activity'
+    ['Agrandir / réduire le panneau']='Zoom / unzoom the pane'
+    ['Aide']='Help'
+    ['Aide-mémoire tmux']='tmux cheat sheet'
+    ['Alertes d'\''approbation : activées (popup quand une autre fenêtre demande une réponse).']='Approval alerts: on (popup when another window asks for an answer).'
+    ['Alertes d'\''approbation : désactivées.']='Approval alerts: off.'
+    ['Aller à la fenêtre n°']='Go to window no.'
+    ['Annulé.']='Cancelled.'
+    ['Approuvé dans {1}.']='Approved in {1}.'
+    ['Arbre de toutes les sessions et fenêtres']='Tree of all sessions and windows'
+    ['Aucune demande en attente dans {1}.']='No pending request in {1}.'
+    ['Aucune session : crée-en une avec n.']='No session: create one with n.'
+    ['Avec Remote Control']='With Remote Control'
+    ['Barre d'\''onglets : activée. Ctrl+b puis le n° de l'\''onglet (1-9, 0 = 10) saute à la fenêtre, même dans une autre session.']='Tab bar: on. Ctrl+b then the tab number (1-9, 0 = 10) jumps to that window, even in another session.'
+    ['Barre d'\''onglets : désactivée (réglages tmux d'\''origine remis).']='Tab bar: off (original tmux settings restored).'
+    ['Bloc incomplet dans {1} (marqueur de fin absent) : corrige-le à la main.']='Incomplete block in {1} (end marker missing): fix it by hand.'
+    ['CONVERSATION (la plus récente du dossier)']='CONVERSATION (most recent in the folder)'
+    ['Caractères interdits dans un nom : . : |']='Characters not allowed in a name: . : |'
+    ['Changer de panneau']='Switch pane'
+    ['Choisir une conversation']='Pick a conversation'
+    ['Choisis un projet']='Pick a project'
+    ['Claude tourne déjà ici ({1}) : continuer le déconnecterait']='Claude is already running here ({1}): continuing would disconnect it'
+    ['Claude travaille encore dans {1}:{2} : attends qu'\''il ait fini.']='Claude is still working in {1}:{2}: wait until it is done.'
+    ['Commande inconnue '\''{1}'\'' dans {2}:{3} : fenêtre laissée ouverte.']='Unknown command '\''{1}'\'' in {2}:{3}: window left open.'
+    ['Commit + push du projet de '\''{1}'\'' ?']='Commit + push the '\''{1}'\'' project?'
+    ['Commit fait mais pas poussé ({1}) : fenêtre laissée ouverte.']='Committed but not pushed ({1}): window left open.'
+    ['Continuer la conversation']='Continue the conversation'
+    ['Créée']='Created'
+    ['Ctrl+b  0 à 9']='Ctrl+b  0 to 9'
+    ['Ctrl+b  flèches']='Ctrl+b  arrows'
+    ['Demande non reconnue dans {1} : réponds directement dans la fenêtre (Entrée).']='Request not recognised in {1}: answer directly in the window (Enter).'
+    ['Des fichiers ne sont pas commités dans {1} : fenêtre laissée ouverte.']='Uncommitted files in {1}: window left open.'
+    ['Dossier']='Folder'
+    ['Dossier des projets']='Projects folder'
+    ['Dossier des projets : {1}']='Projects folder: {1}'
+    ['Dossier introuvable : {1}']='Folder not found: {1}'
+    ['Détacher (tout continue en arrière-plan)']='Detach (everything keeps running in the background)'
+    ['FENÊTRES']='WINDOWS'
+    ['Fais un commit de tout le travail en cours avec un message clair, puis git push. {1} Si le push échoue, explique pourquoi. Réponds FINI.']='Commit all the current work with a clear message, then git push. {1} If the push fails, explain why. Reply DONE.'
+    ['Fait pour la session '\''{1}'\''.']='Done for session '\''{1}'\''.'
+    ['Fait pour {1}:{2}.']='Done for {1}:{2}.'
+    ['Fenêtre']='Window'
+    ['Fenêtre '\''{1}'\'' déjà fermée.']='Window '\''{1}'\'' already closed.'
+    ['Fenêtre '\''{1}'\'' fermée.']='Window '\''{1}'\'' closed.'
+    ['Fenêtre : notes + push']='Window: notes + push'
+    ['Fenêtre : notes seules']='Window: notes only'
+    ['Fenêtre : sans sauver']='Window: without saving'
+    ['Fenêtre renommée en '\''{1}'\''.']='Window renamed to '\''{1}'\''.'
+    ['Fenêtre suivante / précédente']='Next / previous window'
+    ['Fermer']='Close'
+    ['Fermer : fenêtre {1} (session {2})']='Close: window {1} (session {2})'
+    ['Fermer : session {1} ({2} fenêtre(s))']='Close: session {1} ({2} window(s))'
+    ['Fermer la fenêtre '\''{1}'\'' de la session '\''{2}'\'' ?']='Close window '\''{1}'\'' of session '\''{2}'\''?'
+    ['Fermer la fenêtre courante']='Close the current window'
+    ['Fermer la session '\''{1}'\'' et tout ce qui y tourne{2} ?']='Close session '\''{1}'\'' and everything running in it{2}?'
+    ['Fermer le panneau']='Close the pane'
+    ['Fermer…']='Close…'
+    ['Impossible d'\''écrire dans {1}']='Cannot write to {1}'
+    ['Infos']='Info'
+    ['Infos (fiche)']='Info (details)'
+    ['Installé, mais erreur au rechargement : {1}']='Installed, but error on reload: {1}'
+    ['La session '\''{1}'\'' existe déjà.']='Session '\''{1}'\'' already exists.'
+    ['La session va être fermée. 1) Écris (ou mets à jour) le fichier {1}/NOTES.md avec l'\''essentiel pour reprendre plus tard : fait, reste à faire, décisions, fichiers touchés, points d'\''attention. 2) Fais un commit de tout le travail en cours avec un message clair, puis git push. {2} Si le push échoue, explique pourquoi. Réponds FINI quand tout est fait.']='The session is about to be closed. 1) Write (or update) the file {1}/NOTES.md with what is needed to resume later: done, to do, decisions, files touched, things to watch. 2) Commit all the current work with a clear message, then git push. {2} If the push fails, explain why. Reply DONE when everything is finished.'
+    ['La session va être fermée. Écris (ou mets à jour) le fichier {1}/NOTES.md avec l'\''essentiel pour reprendre plus tard : ce qui est fait, ce qui reste à faire, décisions prises, fichiers touchés, points d'\''attention. Réponds FINI quand c'\''est écrit.']='The session is about to be closed. Write (or update) the file {1}/NOTES.md with what is needed to resume later: what is done, what is left, decisions made, files touched, things to watch. Reply DONE when it is written.'
+    ['Le projet '\''{1}'\'' existe déjà.']='Project '\''{1}'\'' already exists.'
+    ['Liste des sessions (flèches + Entrée)']='Session list (arrows + Enter)'
+    ['Modèle']='Model'
+    ['NOTES.md n'\''a pas été écrit dans {1} : fenêtre laissée ouverte.']='NOTES.md was not written in {1}: window left open.'
+    ['Ne commite jamais de secrets (.env, clés, jetons).']='Never commit secrets (.env, keys, tokens).'
+    ['Nom']='Name'
+    ['Nom de projet : lettres, chiffres, - et _ seulement.']='Project name: letters, digits, - and _ only.'
+    ['Nouvelle conversation']='New conversation'
+    ['Nouvelle fenêtre']='New window'
+    ['Nouvelle fenêtre (sans Claude)']='New window (without Claude)'
+    ['Nouvelle session']='New session'
+    ['Ouvrir ce menu (à installer avec t)']='Open this menu (install with t)'
+    ['PROJET']='PROJECT'
+    ['Pas de fenêtre n° {1}']='No window no. {1}'
+    ['Pas de fin détectée dans {1}:{2} (délai ou permission en attente) : fenêtre laissée ouverte.']='No end detected in {1}:{2} (timeout or permission pending): window left open.'
+    ['Piloter à distance (téléphone, claude.ai)']='Control remotely (phone, claude.ai)'
+    ['Place le curseur sur la fenêtre qui attend (ligne ├ └).']='Put the cursor on the waiting window (├ └ line).'
+    ['Place le curseur sur une fenêtre (ligne ├ └) pour la rejoindre.']='Put the cursor on a window (├ └ line) to join it.'
+    ['Plus aucune demande en attente dans {1}.']='No more pending request in {1}.'
+    ['Période']='Period'
+    ['Quitter']='Quit'
+    ['Raccourci Ctrl+b m installé et actif.']='Ctrl+b m shortcut installed and active.'
+    ['Raccourci installé (actif au prochain démarrage de tmux).']='Shortcut installed (active at the next tmux start).'
+    ['Refuser (Échap) ?']='Deny (Esc)?'
+    ['Refusé dans {1}.']='Denied in {1}.'
+    ['Rejoindre']='Join'
+    ['Rejoindre / n°']='Join / no.'
+    ['Remote Control : {1} (appliqué aux prochaines sessions/fenêtres).']='Remote Control: {1} (applies to the next sessions/windows).'
+    ['Renommer la fenêtre courante']='Rename the current window'
+    ['Renommer la session courante']='Rename the current session'
+    ['Rien à rouvrir.']='Nothing to reopen.'
+    ['Rouvrir précédentes']='Reopen previous'
+    ['Réglages']='Settings'
+    ['Réglages…']='Settings…'
+    ['Réponse envoyée dans {1}, mais la demande est toujours affichée.']='Answer sent in {1}, but the request is still displayed.'
+    ['SESSION']='SESSION'
+    ['SESSION / FENÊTRE']='SESSION / WINDOW'
+    ['Sans Remote Control']='Without Remote Control'
+    ['Sans sauver']='Without saving'
+    ['Sauvegardé et fermé : fenêtre '\''{1}'\''.']='Saved and closed: window '\''{1}'\''.'
+    ['Sauvegardé et fermé : session '\''{1}'\''.']='Saved and closed: session '\''{1}'\''.'
+    ['Session '\''{1}'\'' fermée.']='Session '\''{1}'\'' closed.'
+    ['Session : notes + push']='Session: notes + push'
+    ['Session : sans sauver']='Session: without saving'
+    ['Session précédente / suivante']='Previous / next session'
+    ['Session renommée en '\''{1}'\''.']='Session renamed to '\''{1}'\''.'
+    ['Touchez un réglage pour le changer']='Tap a setting to change it'
+    ['Touchez une ligne · Échap = annuler']='Tap a line · Esc = cancel'
+    ['Tout fermer']='Close all'
+    ['Tout fermer : TOUTES les sessions et tout ce qui y tourne (Claude inclus) ?']='Close all: ALL sessions and everything running in them (Claude included)?'
+    ['Toutes les sessions ont été fermées.']='All sessions have been closed.'
+    ['UTILISATION GLOBALE (toutes les conversations)']='GLOBAL USAGE (all conversations)'
+    ['Une conversation existe déjà dans ce dossier']='A conversation already exists in this folder'
+    ['Une demande d'\''approbation attend une réponse dans {1}:{2} : réponds-y d'\''abord.']='An approval request is waiting for an answer in {1}:{2}: answer it first.'
+    ['[non installé]']='[not installed]'
+    ['[✔ installé]']='[✔ installed]'
+    ['[✔ installé] t = mettre à jour']='[✔ installed] t = update'
+    ['[✔ installé] à recharger']='[✔ installed] needs reload'
+    ['\e[2J\e[H\n  %sBienvenue dans tm !%s Première utilisation : un seul réglage à faire.\n']='\e[2J\e[H\n  %sWelcome to tm!%s First run: just one setting to make.\n'
+    ['\e[2J\e[H\n  %sNouveau projet%s\n\n']='\e[2J\e[H\n  %sNew project%s\n\n'
+    ['\e[2J\e[H\n  %s⚠ Demande en attente%s  %s%s%s (session %s)\n\n']='\e[2J\e[H\n  %s⚠ Request waiting%s  %s%s%s (session %s)\n\n'
+    ['\e[?25h\n  Où sont tes projets ? Chaque sous-dossier sera listé comme un projet.\n']='\e[?25h\n  Where are your projects? Each subfolder will be listed as a project.\n'
+    ['\e[?25l\n  %s⚠ Approbation demandée%s  %s%s%s (session %s)\n\n']='\e[?25l\n  %s⚠ Approval requested%s  %s%s%s (session %s)\n\n'
+    ['\n  %s=== Aide-mémoire tmux ===%s\n']='\n  %s=== tmux cheat sheet ===%s\n'
+    ['\n  %sArrêt de Claude…%s\n']='\n  %sStopping Claude…%s\n'
+    ['\n  %sFenêtre de contexte%s  %s %% utilisé\n  %s\n  %s%s sur %s jetons%s\n']='\n  %sContext window%s  %s %% used\n  %s\n  %s%s of %s tokens%s\n'
+    ['\n  %sLimite hebdomadaire%s  %s %% utilisé\n  %s\n  %sRéinitialisation : %s %s%s\n']='\n  %sWeekly limit%s  %s %% used\n  %s\n  %sResets: %s %s%s\n'
+    ['\n  %sSession actuelle : pas encore de données (apparaît après la prochaine réponse de Claude).%s\n']='\n  %sCurrent session: no data yet (appears after the next Claude reply).%s\n'
+    ['\n  %sSession actuelle%s  %s %% utilisé\n  %s\n  %sRéinitialisation dans %d h %02d min%s\n']='\n  %sCurrent session%s  %s %% used\n  %s\n  %sResets in %d h %02d min%s\n'
+    ['\n  %sSélectionne une fenêtre (ligne ├ └) puis i pour les détails de sa conversation.%s\n']='\n  %sSelect a window (├ └ line) then i for its conversation details.%s\n'
+    ['\n  %s[ p ] Plus de détails%s    %s[ q ] Fermer%s\n']='\n  %s[ p ] More details%s    %s[ q ] Close%s\n'
+    ['\n  %s◆ Fiche · fenêtre %s%s%s (session %s)%s\n']='\n  %s◆ Details · window %s%s%s (session %s)%s\n'
+    ['\n  %s◆ Fiche · session %s%s\n']='\n  %s◆ Details · session %s%s\n'
+    ['\n  Appuie sur une touche pour revenir au menu...']='\n  Press any key to return to the menu...'
+    ['\n  Appuie sur une touche… ']='\n  Press any key… '
+    ['\r  %s⏳ Réponse possible dans %s s — les touches sont ignorées%s\e[K']='\r  %s⏳ Answer possible in %s s — keys are ignored%s\e[K'
+    ['\r  Claude travaille… %ss  (Échap = abandonner)\e[K']='\r  Claude is working… %ss  (Esc = abort)\e[K'
+    ['\r\e[K  %sa%s approuver · %sd%s refuser · %s↵%s aller dans la fenêtre · %sÉchap%s ignorer ']='\r\e[K  %sa%s approve · %sd%s deny · %s↵%s go to the window · %sEsc%s dismiss '
+    ['attachée']='attached'
+    ['aucune conversation enregistrée']='no recorded conversation'
+    ['branche {1} · {2} fichier(s) modifié(s)/non suivi(s){3}']='branch {1} · {2} modified/untracked file(s){3}'
+    ['conseillé']='recommended'
+    ['dossier vide']='empty folder'
+    ['détachée']='detached'
+    ['le {1} · {2} fenêtre(s) · {3} client(s) attaché(s)']='on {1} · {2} window(s) · {3} attached client(s)'
+    ['pas un dépôt git']='not a git repository'
+    ['pid {1} · démarré il y a {2} · mémoire {3} Mo']='pid {1} · started {2} ago · memory {3} MB'
+    ['présent (modifié le {1})']='present (modified {1})'
+    ['sans fermer']='without closing'
+    ['session {1}']='session {1}'
+    ['toutes les sessions']='all sessions'
+    ['{1} message(s) · {2} appel(s) au modèle']='{1} message(s) · {2} model call(s)'
+    ['{1} n'\''est pas un dépôt git.']='{1} is not a git repository.'
+    ['{1} session(s) rouverte(s).']='{1} session(s) reopened.'
+    ['{1} tokens{2} · sorties cumulées {3}']='{1} tokens{2} · cumulative output {3}'
+    ['{1} · créée le {2} · {3} fenêtre(s) · {4} client(s)']='{1} · created {2} · {3} window(s) · {4} client(s)'
+    ['{1} · session {2}']='{1} · session {2}'
+    ['{1}[✔ installé]{2}{3} t = mettre à jour{4}']='{1}[✔ installed]{2}{3} t = update{4}'
+    ['{1}[✔ installé]{2}{3} à recharger{4}']='{1}[✔ installed]{2}{3} needs reload{4}'
+    ['{1}tmux n'\''est pas installé.{2} Installe-le avec : apt install tmux']='{1}tmux is not installed.{2} Install it with: apt install tmux'
+    ['ÉTAT']='STATE'
+    ['Échanges']='Exchanges'
+    ['Échap']='Esc'
+    ['Échec de la création de la fenêtre.']='Failed to create the window.'
+    ['Échec de la création de la session.']='Failed to create the session.'
+    ['Échec du renommage.']='Rename failed.'
+    ['État']='State'
+    ['↑↓ choisir · ↵ valider · touche = raccourci · Échap = annuler']='↑↓ choose · ↵ confirm · key = shortcut · Esc = cancel'
+    ['● ici']='● here'
+    ['✎ Idées, sans projet']='✎ Ideas, no project'
+    ['travaille']='working'
+    ['attente']='waiting'
+    ['approbation']='approval'
+    ['La session va être fermée. 1) Écris (ou mets à jour) le fichier {1}/NOTES.md avec l'\''essentiel pour reprendre plus tard : fait, reste à faire, décisions, fichiers touchés, points d'\''attention. 2) Fais un commit de tout le travail avec un message clair, puis git push. {2} Si le push échoue, explique pourquoi. Réponds FINI.']='The session is about to be closed. 1) Write (or update) the file {1}/NOTES.md with what is needed to resume later: done, to do, decisions, files touched, things to watch. 2) Commit all the work with a clear message, then git push. {2} If the push fails, explain why. Reply DONE.'
+    ['toujours']='always'
+    ['jamais']='never'
+    ['demander']='ask'
+    ['oui']='yes'
+    ['non']='no'
+    ['Notes seules']='Notes only'
+    ['Notes + push']='Notes + push'
+    ['Retour']='Back'
+    ['Commit+push']='Commit+push'
+    ['Commit+push seul']='Commit+push only'
+    ['Renommer']='Rename'
+    ['Rouvrir']='Reopen'
+    ['Approuver (option 1 : Yes) ?']='Approve (option 1: Yes)?'
+    ['Raccourci Ctrl+b m']='Ctrl+b m shortcut'
+    ['Barre d'\''onglets']='Tab bar'
+    ['Alertes d'\''approbation']='Approval alerts'
+    ['Commit + push seul']='Commit + push only'
+    ['sans conversation']='no conversation'
+    ['j']='d'
+    ['f']='w'
+    ['Sem']='Week'
+    ['onglet']='tab'
+    ['fen']='win'
+    ['en attente']='waiting'
+    ['Langue / Language']='Langue / Language'
+    ['Langue changée : {1}']='Language changed: {1}'
+    ['Dernier commit']='Last commit'
+    ['Commande']='Command'
+    ['Titre']='Title'
+    ['Remplissage']='Fill'
+    ['Outils']='Tools'
+    ['Processus']='Process'
+    ['aucun']='none'
+    ['absent']='missing'
+    ['n° {1} · {2} · {3} panneau(x) · {4}']='no. {1} · {2} · {3} pane(s) · {4}'
+    ['il y a {1}']='{1} ago'
+    ['\e[2J\e[H\n  %s◆ Utilisation%s\n']='\e[2J\e[H\n  %s◆ Usage%s\n'
+    ['PANNEAUX']='PANES'
+    ['Diviser gauche / droite']='Split left / right'
+    ['Diviser haut / bas']='Split top / bottom'
+    ['Contexte']='Context'
+)
+t() {
+    local s="$1" i=1 a
+    shift
+    [ "$LANGUE" = en ] && s="${EN[$s]:-$s}"
+    for a; do s="${s//\{$i\}/$a}"; i=$((i + 1)); done
+    printf '%s' "$s"
+}
+
 # ---------- Constantes ----------
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "$0")"
 CONF="$HOME/.tmux.conf"
@@ -43,7 +307,7 @@ M_DEBUT="# >>> tm-menu >>>"
 M_FIN="# <<< tm-menu <<<"
 
 if ! command -v tmux >/dev/null 2>&1; then
-    echo "${ROUGE}tmux n'est pas installé.${RST} Installe-le avec : apt install tmux"
+    echo "$(t '{1}tmux n'\''est pas installé.{2} Installe-le avec : apt install tmux' "${ROUGE}" "${RST}")"
     exit 1
 fi
 
@@ -125,7 +389,7 @@ age_txt() {
     if   (( d < 60 ));    then echo "<1 min"
     elif (( d < 3600 ));  then echo "$((d / 60)) min"
     elif (( d < 86400 )); then echo "$((d / 3600)) h"
-    else echo "$((d / 86400)) j"; fi
+    else echo "$((d / 86400)) $(t j)"; fi
 }
 
 # Ajoute la ligne « session » (résumé) puis ses fenêtres à ITEMS
@@ -193,8 +457,8 @@ lancer_claude() {
         jamais) remote=0 ;;
         demander)
             if [ -z "$4" ]; then       # $4 non vide = pas de question (réouverture en lot)
-                CH_K=(o n); CH_L=("Avec Remote Control" "Sans Remote Control"); CH_D=("" ""); CH_C=("" ""); CH_DEF=0
-                dialogue "Remote Control ?" "Piloter à distance (téléphone, claude.ai)" || REPONSE=n
+                CH_K=(o n); CH_L=("$(t 'Avec Remote Control')" "$(t 'Sans Remote Control')"); CH_D=("" ""); CH_C=("" ""); CH_DEF=0
+                dialogue "Remote Control ?" "$(t 'Piloter à distance (téléphone, claude.ai)')" || REPONSE=n
                 [ "$REPONSE" = o ] || remote=0
             fi ;;
     esac
@@ -261,7 +525,7 @@ dialogue() {
         done
         padr "" $iw; lg "${pad}${CYAN}│${RST} ${PAD} ${CYAN}│${RST}"
         rep "─" $(( w - 2 )); lg "${pad}${CYAN}╰${REP}╯${RST}"
-        if (( cols < 76 )); then aide="Touchez une ligne · Échap = annuler"; else aide="↑↓ choisir · ↵ valider · touche = raccourci · Échap = annuler"; fi
+        if (( cols < 76 )); then aide="$(t 'Touchez une ligne · Échap = annuler')"; else aide="$(t '↑↓ choisir · ↵ valider · touche = raccourci · Échap = annuler')"; fi
         lg "${pad} ${DIM}${aide:0:w - 2}${RST}"
         printf '\e[J'
         lire_touche
@@ -310,11 +574,11 @@ choisir_reprise() {
     CH_K=(); CH_L=(); CH_D=(); CH_C=()
     if [ -n "$occ" ]; then
         # Deux Claude sur la même conversation : le second débranche le Remote Control du premier
-        note="Claude tourne déjà ici ($occ) : continuer le déconnecterait"
-        CH_K=(n r); CH_L=("Nouvelle conversation" "Choisir une conversation"); CH_D=("conseillé" ""); CH_C=("$VERT" ""); CH_DEF=0
+        note="$(t 'Claude tourne déjà ici ({1}) : continuer le déconnecterait' "$occ")"
+        CH_K=(n r); CH_L=("$(t 'Nouvelle conversation')" "$(t 'Choisir une conversation')"); CH_D=("$(t 'conseillé')" ""); CH_C=("$VERT" ""); CH_DEF=0
     else
-        note="Une conversation existe déjà dans ce dossier"
-        CH_K=(c r n); CH_L=("Continuer la conversation" "Choisir une conversation" "Nouvelle conversation"); CH_D=("" "" ""); CH_C=("" "" "")
+        note="$(t 'Une conversation existe déjà dans ce dossier')"
+        CH_K=(c r n); CH_L=("$(t 'Continuer la conversation')" "$(t 'Choisir une conversation')" "$(t 'Nouvelle conversation')"); CH_D=("" "" ""); CH_C=("" "" "")
         if [ -n "$2" ]; then CH_DEF=0; else CH_DEF=2; fi
     fi
     dialogue "Reprendre ?" "$note" || return 1
@@ -352,13 +616,13 @@ configurer_projets() {
         done
         : "${def:=$HOME/projets}"
     fi
-    printf '\e[?25h\n  Où sont tes projets ? Chaque sous-dossier sera listé comme un projet.\n'
+    printf "$(t '\e[?25h\n  Où sont tes projets ? Chaque sous-dossier sera listé comme un projet.\n')"
     while true; do
-        read -e -r -p "  Dossier des projets (vide = annuler) : " -i "$def" p
+        read -e -r -p "$(t '  Dossier des projets (vide = annuler) : ')" -i "$def" p
         if [ -z "$p" ]; then printf '\e[?25l'; return 1; fi
         p="${p/#\~/$HOME}"; p="${p%/}"
         [ -d "$p" ] && break
-        read -r -p "  '$p' n'existe pas. Le créer ? (o/N) " rp
+        read -r -p "$(t '  '\''{1}'\'' n'\''existe pas. Le créer ? (o/N) ' "$p")" rp
         [[ "$rp" =~ ^[oOyY]$ ]] && mkdir -p "$p" && break
     done
     sauver_reglage PROJETS_DIR "$p"
@@ -380,7 +644,7 @@ rejoindre() {
 aller() {
     local s i ty
     IFS='|' read -r s i _ _ _ _ _ ty <<< "${ITEMS[$1]}"
-    if [ "$ty" = S ]; then MSG="Place le curseur sur une fenêtre (ligne ├ └) pour la rejoindre."; return; fi
+    if [ "$ty" = S ]; then MSG="$(t 'Place le curseur sur une fenêtre (ligne ├ └) pour la rejoindre.')"; return; fi
     rejoindre "$s" "$i"
 }
 
@@ -392,14 +656,14 @@ raccourci_charge()   { tmux list-keys -T prefix 2>/dev/null | grep -F "$SCRIPT" 
 maj_etat_raccourci() {
     if raccourci_installe; then
         if ! raccourci_a_jour; then
-            ETAT_PLAIN="[✔ installé] t = mettre à jour"; ETAT_RAC="${VERT}[✔ installé]${RST}${JAUNE} t = mettre à jour${RST}"
+            ETAT_PLAIN="$(t '[✔ installé] t = mettre à jour')"; ETAT_RAC="$(t '{1}[✔ installé]{2}{3} t = mettre à jour{4}' "${VERT}" "${RST}" "${JAUNE}" "${RST}")"
         elif raccourci_charge; then
-            ETAT_PLAIN="[✔ installé]"; ETAT_RAC="${VERT}${ETAT_PLAIN}${RST}"
+            ETAT_PLAIN="$(t '[✔ installé]')"; ETAT_RAC="${VERT}${ETAT_PLAIN}${RST}"
         else
-            ETAT_PLAIN="[✔ installé] à recharger"; ETAT_RAC="${VERT}[✔ installé]${RST}${JAUNE} à recharger${RST}"
+            ETAT_PLAIN="$(t '[✔ installé] à recharger')"; ETAT_RAC="$(t '{1}[✔ installé]{2}{3} à recharger{4}' "${VERT}" "${RST}" "${JAUNE}" "${RST}")"
         fi
     else
-        ETAT_PLAIN="[non installé]"; ETAT_RAC="${JAUNE}${ETAT_PLAIN}${RST}"
+        ETAT_PLAIN="$(t '[non installé]')"; ETAT_RAC="${JAUNE}${ETAT_PLAIN}${RST}"
     fi
 }
 
@@ -414,14 +678,14 @@ installer_raccourci() {
     local popup=1 err
     tmux_supporte_popup || popup=0
 
-    touch "$CONF" 2>/dev/null || { MSG="Impossible d'écrire dans $CONF"; return; }
+    touch "$CONF" 2>/dev/null || { MSG="$(t 'Impossible d'\''écrire dans {1}' "$CONF")"; return; }
 
     # Retirer un ancien bloc géré par ce script (réinstallation propre)
     if grep -qxF "$M_DEBUT" "$CONF"; then
         if grep -qxF "$M_FIN" "$CONF"; then
             sed -i '/^# >>> tm-menu >>>$/,/^# <<< tm-menu <<<$/d' "$CONF"
         else
-            MSG="Bloc incomplet dans $CONF (marqueur de fin absent) : corrige-le à la main."
+            MSG="$(t 'Bloc incomplet dans {1} (marqueur de fin absent) : corrige-le à la main.' "$CONF")"
             return
         fi
     fi
@@ -445,14 +709,14 @@ installer_raccourci() {
 
     if tmux list-sessions >/dev/null 2>&1; then
         if err=$(tmux source-file "$CONF" 2>&1); then
-            MSG="Raccourci Ctrl+b m installé et actif."
+            MSG="$(t 'Raccourci Ctrl+b m installé et actif.')"
         else
-            MSG="Installé, mais erreur au rechargement : $err"
+            MSG="$(t 'Installé, mais erreur au rechargement : {1}' "$err")"
         fi
     else
-        MSG="Raccourci installé (actif au prochain démarrage de tmux)."
+        MSG="$(t 'Raccourci installé (actif au prochain démarrage de tmux).')"
     fi
-    (( popup )) || MSG+=" (tmux < 3.2 : le menu s'ouvre dans une fenêtre dédiée)"
+    (( popup )) || MSG+="$(t ' (tmux < 3.2 : le menu s'\''ouvre dans une fenêtre dédiée)')"
     maj_etat_raccourci
 }
 
@@ -475,9 +739,9 @@ draw_etroit() {
     fi
     printf '\e[?25l\e[H'
     LN=0; ROWLN=(); BTNROW=()
-    lg " ${BOLD}${CYAN}◆ tmux${RST} ${DIM}${groupes}s · ${nw}f · Remote ${REMOTE_MODE}${RST}"
+    lg " ${BOLD}${CYAN}◆ tmux${RST} ${DIM}${groupes}s · ${nw}$(t f) · Remote $(t "$REMOTE_MODE")${RST}"
     LW=$(( cols - 7 ))
-    if (( n == 0 )); then lg " ${JAUNE}Aucune session. n = nouvelle${RST}"; fi
+    if (( n == 0 )); then lg "$(t ' {1}Aucune session. n = nouvelle{2}' "${JAUNE}" "${RST}")"; fi
     for (( k = start; k < end; k++ )); do
         IFS='|' read -r s i w a at ac cl ty <<< "${ITEMS[$k]}"
         if [ "$ty" = S ]; then
@@ -501,7 +765,7 @@ draw_etroit() {
         fi
     done
     if (( na )); then
-        lg " ${ROUGE}${BOLD}⚠ ${na} en attente${RST} ${DIM}a oui · d non${RST}"
+        lg "$(t ' {1}{2}⚠ {3} en attente{4} {5}a oui · d non{6}' "${ROUGE}" "${BOLD}" "${na}" "${RST}" "${DIM}" "${RST}")"
         for pi in "${APPR[@]}"; do
             (( ++pn > 2 )) && break
             IFS='|' read -r _ _ pw pt <<< "$pi"
@@ -511,30 +775,30 @@ draw_etroit() {
     BTN_X0=1; BTN_C1=$cw2
     if [ "$MODE" = fermer ]; then
         IFS='|' read -r ts _ tw _ _ _ _ ty <<< "${ITEMS[$SEL]}"
-        if [ "$ty" = S ]; then padr "session $ts" $(( cols - 10 )); else padr "$tw" $(( cols - 10 )); fi
-        lg " ${BOLD}${ROUGE}Fermer :${RST} ${PAD}"
-        acell "$VERT" 1 "Notes seules" $cw2; r1="$CELL"; acell "$VERT" 2 "Notes + push" $cw2; r2="$CELL"
+        if [ "$ty" = S ]; then padr "$(t 'session {1}' "$ts")" $(( cols - 10 )); else padr "$tw" $(( cols - 10 )); fi
+        lg "$(t ' {1}{2}Fermer :{3} {4}' "${BOLD}" "${ROUGE}" "${RST}" "${PAD}")"
+        acell "$VERT" 1 "$(t 'Notes seules')" $cw2; r1="$CELL"; acell "$VERT" 2 "$(t 'Notes + push')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="1 2"; lg "${r1}${r2}"
-        acell "$ROUGE" 3 "Sans sauver" $cw2; r1="$CELL"; acell "$VERT" g "Commit+push" $cw2; r2="$CELL"
+        acell "$ROUGE" 3 "$(t 'Sans sauver')" $cw2; r1="$CELL"; acell "$VERT" g "$(t 'Commit+push')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="3 g"; lg "${r1}${r2}"
-        acell "$ROUGE" Z "Tout fermer" $cw2; r1="$CELL"; acell "$CYAN$BOLD" "Échap" "Retour" $cw2; r2="$CELL"
+        acell "$ROUGE" Z "$(t 'Tout fermer')" $cw2; r1="$CELL"; acell "$CYAN$BOLD" "$(t 'Échap')" "$(t 'Retour')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="Z ESC"; lg "${r1}${r2}"
     else
-        acell "$CYAN$BOLD" "↵" "Rejoindre" $cw2; r1="$CELL"; acell "$VERT" n "+ session" $cw2; r2="$CELL"
+        acell "$CYAN$BOLD" "↵" "$(t 'Rejoindre')" $cw2; r1="$CELL"; acell "$VERT" n "$(t '+ session')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="ENTER n"; lg "${r1}${r2}"
-        acell "$VERT" w "+ fenêtre" $cw2; r1="$CELL"; acell "$ROUGE" f "Fermer" $cw2; r2="$CELL"
+        acell "$VERT" w "$(t '+ fenêtre')" $cw2; r1="$CELL"; acell "$ROUGE" f "$(t 'Fermer')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="w f"; lg "${r1}${r2}"
-        acell "$VERT" e "Renommer" $cw2; r1="$CELL"; acell "$VERT" r "Rouvrir" $cw2; r2="$CELL"
+        acell "$VERT" e "$(t 'Renommer')" $cw2; r1="$CELL"; acell "$VERT" r "$(t 'Rouvrir')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="e r"; lg "${r1}${r2}"
-        acell "$VERT" i "Infos" $cw2; r1="$CELL"; acell "$VERT" o "Réglages" $cw2; r2="$CELL"
+        acell "$VERT" i "$(t 'Infos')" $cw2; r1="$CELL"; acell "$VERT" o "$(t 'Réglages')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="i o"; lg "${r1}${r2}"
-        acell "$VERT" h "Aide" $cw2; r1="$CELL"; acell "$VERT" q "Quitter" $cw2; r2="$CELL"
+        acell "$VERT" h "$(t 'Aide')" $cw2; r1="$CELL"; acell "$VERT" q "$(t 'Quitter')" $cw2; r2="$CELL"
         BTNROW[$(( LN + 1 ))]="h q"; lg "${r1}${r2}"
     fi
     if [ -n "$MSG" ]; then
         lg " ${JAUNE}${MSG:0:cols - 2}${RST}"; LASTMSG="$MSG"; MSG=""
     elif [ -n "$NUMBUF" ]; then
-        lg " Numéro : ${BOLD}${NUMBUF}${RST}"
+        lg "$(t ' Numéro : {1}{2}{3}' "${BOLD}" "${NUMBUF}" "${RST}")"
     else
         lg ""
     fi
@@ -586,27 +850,27 @@ draw() {
 
     printf '\e[?25l\e[H'
     LN=0; ROWLN=(); BTNROW=()
-    lg "  ${BOLD}${CYAN}◆ Claude · tmux${RST}   ${DIM}${groupes} session(s) · ${nw} fenêtre(s) · Remote : ${REMOTE_MODE}${RST}"
+    lg "$(t '  {1}{2}◆ Claude · tmux{3}   {4}{5} session(s) · {6} fenêtre(s) · Remote : {7}{8}' "${BOLD}" "${CYAN}" "${RST}" "${DIM}" "${groupes}" "${nw}" "$(t "$REMOTE_MODE")" "${RST}")"
 
     if (( n == 0 )); then
         if [ -s "$REGISTRE" ]; then
-            lg "  ${JAUNE}Aucune session active. n = nouvelle · r = rouvrir les $(wc -l < "$REGISTRE") session(s) précédente(s).${RST}"
+            lg "$(t '  {1}Aucune session active. n = nouvelle · r = rouvrir les {2} session(s) précédente(s).{3}' "${JAUNE}" "$(wc -l < "$REGISTRE")" "${RST}")"
         else
-            lg "  ${JAUNE}Aucune session active. Appuie sur n pour en créer une.${RST}"
+            lg "$(t '  {1}Aucune session active. Appuie sur n pour en créer une.{2}' "${JAUNE}" "${RST}")"
         fi
         lg ""; lg ""; lg ""
     else
         lg "  ┌${b1}┬${b2}┬${b3}┬${b4}┬${b5}┐"
         printf -v nump '%*s' $NW '#'
-        padr "SESSION / FENÊTRE" $MW; sp="$PAD"
-        padr "ÉTAT" $TW;     tp="$PAD"
-        padr "ACTIVITÉ" $AW; ap="$PAD"
+        padr "$(t 'SESSION / FENÊTRE')" $MW; sp="$PAD"
+        padr "$(t 'ÉTAT')" $TW;     tp="$PAD"
+        padr "$(t 'ACTIVITÉ')" $AW; ap="$PAD"
         padr "CLAUDE" $CW;   cp="$PAD"
         lg "  │ ${BOLD}${nump}${RST} │ ${BOLD}${sp}${RST} │ ${BOLD}${tp}${RST} │ ${BOLD}${ap}${RST} │ ${BOLD}${cp}${RST} │"
         lg "  ├${b1}┼${b2}┼${b3}┼${b4}┼${b5}┤"
 
         if (( scroll )); then
-            if (( start > 0 )); then lg "  ${DIM}▲ ${start} de plus au-dessus${RST}"; else lg ""; fi
+            if (( start > 0 )); then lg "$(t '  {1}▲ {2} de plus au-dessus{3}' "${DIM}" "${start}" "${RST}")"; else lg ""; fi
         fi
 
         for ((k = start; k < end; k++)); do
@@ -614,16 +878,16 @@ draw() {
             if [ "$ty" = S ]; then
                 if (( ! scroll && k > 0 )); then lg "  ├${b1}┼${b2}┼${b3}┼${b4}┼${b5}┤"; fi
                 lbl="▾ $s"
-                if [ "$s" = "$CUR_S" ]; then st="● ici"; col="${VERT}${BOLD}"
-                elif [ "${at:-0}" -gt 0 ]; then st="attachée"; col="$JAUNE"
-                else st="détachée"; col="$GRIS"; fi
+                if [ "$s" = "$CUR_S" ]; then st="$(t '● ici')"; col="${VERT}${BOLD}"
+                elif [ "${at:-0}" -gt 0 ]; then st="$(t 'attachée')"; col="$JAUNE"
+                else st="$(t 'détachée')"; col="$GRIS"; fi
             else
                 g="└"
                 if (( k + 1 < n )); then IFS='|' read -r _ _ _ _ _ _ _ nx <<< "${ITEMS[$((k + 1))]}"; [ "$nx" = W ] && g="├"; fi
                 lbl="   $g $w"
-                if [ "$s" = "$CUR_S" ] && [ "$i" = "$CUR_I" ]; then st="● ici"; col="${VERT}${BOLD}"
-                elif [ "${at:-0}" -gt 0 ]; then st="attachée"; col="$JAUNE"
-                else st="détachée"; col="$GRIS"; fi
+                if [ "$s" = "$CUR_S" ] && [ "$i" = "$CUR_I" ]; then st="$(t '● ici')"; col="${VERT}${BOLD}"
+                elif [ "${at:-0}" -gt 0 ]; then st="$(t 'attachée')"; col="$JAUNE"
+                else st="$(t 'détachée')"; col="$GRIS"; fi
             fi
             case "$cl" in approbation) cc="$ROUGE$BOLD" ;; travaille) cc="$JAUNE" ;; attente) cc="$VERT" ;; *) cc="$GRIS" ;; esac
 
@@ -631,7 +895,7 @@ draw() {
             padr "$lbl" $MW; sp="$PAD"
             padr "$st" $TW;  tp="$PAD"
             padr "$ac" $AW;  ap="$PAD"
-            padr "$cl" $CW;  cp="$PAD"
+            padr "$(t "$cl")" $CW;  cp="$PAD"
             [ "$ty" = S ] && sp="${BOLD}${sp}${RST}"
 
             ROWLN[$k]=$(( LN + 1 ))
@@ -643,20 +907,20 @@ draw() {
         done
 
         if (( scroll )); then
-            if (( end < n )); then lg "  ${DIM}▼ $((n - end)) de plus en dessous${RST}"; else lg ""; fi
+            if (( end < n )); then lg "$(t '  {1}▼ {2} de plus en dessous{3}' "${DIM}" "$((n - end))" "${RST}")"; else lg ""; fi
         fi
         lg "  └${b1}┴${b2}┴${b3}┴${b4}┴${b5}┘"
     fi
 
     if (( na )); then
         local pi pw pt ps_ pn=0
-        lg "  ${ROUGE}${BOLD}⚠ ${na} demande(s) en attente de réponse${RST} ${DIM}— curseur sur la fenêtre : ${RST}${VERT}${BOLD}a${RST}${DIM} approuver · ${RST}${ROUGE}${BOLD}d${RST}${DIM} refuser · ${RST}${CYAN}${BOLD}↵${RST}${DIM} y aller${RST}"
+        lg "$(t '  {1}{2}⚠ {3} demande(s) en attente de réponse{4} {5}— curseur sur la fenêtre : {6}{7}{8}a{9}{10} approuver · {11}{12}{13}d{14}{15} refuser · {16}{17}{18}↵{19}{20} y aller{21}' "${ROUGE}" "${BOLD}" "${na}" "${RST}" "${DIM}" "${RST}" "${VERT}" "${BOLD}" "${RST}" "${DIM}" "${RST}" "${ROUGE}" "${BOLD}" "${RST}" "${DIM}" "${RST}" "${CYAN}" "${BOLD}" "${RST}" "${DIM}" "${RST}")"
         for pi in "${APPR[@]}"; do
             (( ++pn > 3 )) && break
             IFS='|' read -r ps_ _ pw pt <<< "$pi"
             lg "  ${BOLD}${pw}${RST} ${GRIS}${pt:0:IW-${#pw}-2}${RST}"
         done
-        (( na > 3 )) && lg "  ${DIM}… et $((na - 3)) autre(s)${RST}"
+        (( na > 3 )) && lg "$(t '  {1}… et {2} autre(s){3}' "${DIM}" "$((na - 3))" "${RST}")"
     fi
     if [ "$MODE" = fermer ]; then
         # Panneau de fermeture : agit sur la ligne sélectionnée (session entière ou fenêtre seule)
@@ -664,20 +928,20 @@ draw() {
         IFS='|' read -r ts _ tw _ _ _ _ ty <<< "${ITEMS[$SEL]}"
         if [ "$ty" = S ]; then
             tn=$(tmux list-windows -t "=$ts" 2>/dev/null | wc -l)
-            tt="Fermer : session ${ts} (${tn} fenêtre(s))"
-        else tt="Fermer : fenêtre ${tw} (session ${ts})"; fi
+            tt="$(t 'Fermer : session {1} ({2} fenêtre(s))' "${ts}" "${tn}")"
+        else tt="$(t 'Fermer : fenêtre {1} (session {2})' "${tw}" "${ts}")"; fi
         (( ${#tt} > IW - 4 )) && tt="${tt:0:IW-5}…"
         c1=$(( IW / 3 )); c3=$(( IW - 2 * c1 ))
         rep "─" $(( IW - 4 - ${#tt} )); hb="$REP"
         lg "  ┌─ ${BOLD}${ROUGE}${tt}${RST} ${hb}─┐"
-        acell "$VERT" 1 "Notes seules" $c1;   r1="$CELL"
-        acell "$VERT" 2 "Notes + push" $c1;   r2="$CELL"
-        acell "$ROUGE" 3 "Sans sauver" $c3;   r3="$CELL"
+        acell "$VERT" 1 "$(t 'Notes seules')" $c1;   r1="$CELL"
+        acell "$VERT" 2 "$(t 'Notes + push')" $c1;   r2="$CELL"
+        acell "$ROUGE" 3 "$(t 'Sans sauver')" $c3;   r3="$CELL"
         BTN_X0=4; BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="1 2 3"
         lg "  │${r1}${r2}${r3}│"
-        acell "$VERT" g "Commit+push seul" $c1;   r1="$CELL"
-        acell "$ROUGE" Z "Tout fermer" $c1;       r2="$CELL"
-        acell "$CYAN$BOLD" "Échap" "Retour" $c3;  r3="$CELL"
+        acell "$VERT" g "$(t 'Commit+push seul')" $c1;   r1="$CELL"
+        acell "$ROUGE" Z "$(t 'Tout fermer')" $c1;       r2="$CELL"
+        acell "$CYAN$BOLD" "$(t 'Échap')" "$(t 'Retour')" $c3;  r3="$CELL"
         BTNROW[$(( LN + 1 ))]="g Z ESC"
         lg "  │${r1}${r2}${r3}│"
         rep "─" $IW
@@ -686,19 +950,19 @@ draw() {
         c1=$(( IW / 3 )); c3=$(( IW - 2 * c1 ))
         rep "─" $(( IW - 22 - ${#ETAT_PLAIN} )); hb="$REP"
         lg "  ┌─ ${BOLD}Actions${RST} ${hb} Ctrl+b m ${ETAT_RAC} ─┐"
-        acell "$CYAN$BOLD" "↵" "Rejoindre / n°" $c1; r1="$CELL"
-        acell "$VERT" n "Nouvelle session" $c1;      r2="$CELL"
-        acell "$VERT" w "Nouvelle fenêtre" $c3;      r3="$CELL"
+        acell "$CYAN$BOLD" "↵" "$(t 'Rejoindre / n°')" $c1; r1="$CELL"
+        acell "$VERT" n "$(t 'Nouvelle session')" $c1;      r2="$CELL"
+        acell "$VERT" w "$(t 'Nouvelle fenêtre')" $c3;      r3="$CELL"
         BTN_X0=4; BTN_C1=$c1; BTNROW[$(( LN + 1 ))]="ENTER n w"
         lg "  │${r1}${r2}${r3}│"
-        acell "$ROUGE" f "Fermer…" $c1;              r1="$CELL"
-        acell "$VERT" e "Renommer" $c1;              r2="$CELL"
-        acell "$VERT" r "Rouvrir précédentes" $c3;   r3="$CELL"
+        acell "$ROUGE" f "$(t 'Fermer…')" $c1;              r1="$CELL"
+        acell "$VERT" e "$(t 'Renommer')" $c1;              r2="$CELL"
+        acell "$VERT" r "$(t 'Rouvrir précédentes')" $c3;   r3="$CELL"
         BTNROW[$(( LN + 1 ))]="f e r"
         lg "  │${r1}${r2}${r3}│"
-        acell "$VERT" i "Infos (fiche)" $c1;         r1="$CELL"
-        acell "$VERT" o "Réglages…" $c1;             r2="$CELL"
-        acell "$VERT" q "Quitter" $c3;               r3="$CELL"
+        acell "$VERT" i "$(t 'Infos (fiche)')" $c1;         r1="$CELL"
+        acell "$VERT" o "$(t 'Réglages…')" $c1;             r2="$CELL"
+        acell "$VERT" q "$(t 'Quitter')" $c3;               r3="$CELL"
         BTNROW[$(( LN + 1 ))]="i o q"
         lg "  │${r1}${r2}${r3}│"
         rep "─" $IW
@@ -707,7 +971,7 @@ draw() {
     if [ -n "$MSG" ]; then
         lg "  ${JAUNE}${MSG}${RST}"; LASTMSG="$MSG"; MSG=""
     elif [ -n "$NUMBUF" ]; then
-        lg "  Numéro : ${BOLD}${NUMBUF}${RST}  (Entrée pour valider)"
+        lg "$(t '  Numéro : {1}{2}{3}  (Entrée pour valider)' "${BOLD}" "${NUMBUF}" "${RST}")"
     else
         lg ""
     fi
@@ -798,30 +1062,30 @@ action_nouvelle_session() {
         CH_K+=("$((k + 1))"); CH_L+=("$nom_p")
         if tmux has-session -t "=${nom_p//[.:|]/-}" 2>/dev/null; then CH_D+=("● ouverte"); CH_C+=("$JAUNE"); else CH_D+=(""); CH_C+=(""); fi
     done
-    CH_K+=(n); CH_L+=("+ Nouveau projet"); CH_D+=("dossier vide"); CH_C+=("$GRIS")
-    CH_K+=(i); CH_L+=("✎ Idées, sans projet"); CH_D+=(""); CH_C+=("")
+    CH_K+=(n); CH_L+=("$(t '+ Nouveau projet')"); CH_D+=("$(t 'dossier vide')"); CH_C+=("$GRIS")
+    CH_K+=(i); CH_L+=("$(t '✎ Idées, sans projet')"); CH_D+=(""); CH_C+=("")
     CH_DEF=0
-    dialogue "Nouvelle session" "Choisis un projet" || { MSG="Annulé."; return; }
+    dialogue "$(t 'Nouvelle session')" "$(t 'Choisis un projet')" || { MSG="$(t 'Annulé.')"; return; }
     case "$REPONSE" in
         n|i) dir="$REPONSE" ;;
         *)   dir="${projets[$((REPONSE - 1))]}" ;;
     esac
     if [ "$dir" = "n" ]; then
-        printf '\e[2J\e[H\n  %sNouveau projet%s\n\n' "$BOLD$CYAN" "$RST"
+        printf "$(t '\e[2J\e[H\n  %sNouveau projet%s\n\n')" "$BOLD$CYAN" "$RST"
         printf '\e[?25h'
-        read -e -r -p "  Nom (vide = annuler) : " nom_p
+        read -e -r -p "$(t '  Nom (vide = annuler) : ')" nom_p
         printf '\e[?25l'
-        [ -z "$nom_p" ] && { MSG="Annulé."; return; }
-        if [[ ! "$nom_p" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then MSG="Nom de projet : lettres, chiffres, - et _ seulement."; return; fi
+        [ -z "$nom_p" ] && { MSG="$(t 'Annulé.')"; return; }
+        if [[ ! "$nom_p" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then MSG="$(t 'Nom de projet : lettres, chiffres, - et _ seulement.')"; return; fi
         dir="$PROJETS_DIR/$nom_p"
-        if [ -e "$dir" ]; then MSG="Le projet '$nom_p' existe déjà."; return; fi
+        if [ -e "$dir" ]; then MSG="$(t 'Le projet '\''{1}'\'' existe déjà.' "$nom_p")"; return; fi
         mkdir -p "$dir" && git -C "$dir" init -q 2>/dev/null
     elif [ "$dir" = "i" ]; then
         dir="$PROJETS_DIR/_idees"; mkdir -p "$dir"
     fi
-    [ -z "$dir" ] && { MSG="Annulé."; return; }
+    [ -z "$dir" ] && { MSG="$(t 'Annulé.')"; return; }
     [[ "$dir" == "~"* ]] && dir="${HOME}${dir#\~}"
-    if [ ! -d "$dir" ]; then MSG="Dossier introuvable : $dir"; return; fi
+    if [ ! -d "$dir" ]; then MSG="$(t 'Dossier introuvable : {1}' "$dir")"; return; fi
 
     def=$(basename "$dir"); def=${def//[.:|]/-}; def=${def#_}
     if [ -z "$def" ] || [ "$def" = "/" ]; then def="projet"; fi
@@ -830,9 +1094,9 @@ action_nouvelle_session() {
     # Session déjà ouverte pour ce projet : on la rejoint au lieu de refuser
     if tmux has-session -t "=$nom" 2>/dev/null; then rejoindre "$nom" "$(tmux display-message -p -t "=$nom" '#{window_index}')"; return; fi
 
-    choisir_reprise "$dir" "--continue" || { MSG="Annulé."; return; }
+    choisir_reprise "$dir" "--continue" || { MSG="$(t 'Annulé.')"; return; }
     out=$(tmux new-session -d $(taille_client) -s "$nom" -n "$nom-1" -c "$dir" -P -F '#{window_index}|#{window_id}') \
-        || { MSG="Échec de la création de la session."; return; }
+        || { MSG="$(t 'Échec de la création de la session.')"; return; }
     IFS='|' read -r idx wid <<< "$out"
     reg_ajouter "$nom" "$dir"
     lancer_claude "$wid" "$nom-1" "$RESUME"
@@ -841,14 +1105,14 @@ action_nouvelle_session() {
 
 action_nouvelle_fenetre() {
     local s nom out idx wid dir
-    if (( ${#ITEMS[@]} == 0 )); then MSG="Aucune session : crée-en une avec n."; return; fi
+    if (( ${#ITEMS[@]} == 0 )); then MSG="$(t 'Aucune session : crée-en une avec n.')"; return; fi
     IFS='|' read -r s _ <<< "${ITEMS[$SEL]}"
     nom=$(prochain_nom "$s")
     dir=$(tmux display-message -p -t "=$s:" '#{pane_current_path}' 2>/dev/null)
     [ -d "$dir" ] || dir="$HOME"
-    choisir_reprise "$dir" "" || { MSG="Annulé."; return; }
+    choisir_reprise "$dir" "" || { MSG="$(t 'Annulé.')"; return; }
     out=$(tmux new-window -t "=$s:" -n "$nom" -c "$dir" -P -F '#{window_index}|#{window_id}') \
-        || { MSG="Échec de la création de la fenêtre."; return; }
+        || { MSG="$(t 'Échec de la création de la fenêtre.')"; return; }
     IFS='|' read -r idx wid <<< "$out"
     lancer_claude "$wid" "$nom" "$RESUME"
     rejoindre "$s" "$idx"
@@ -862,7 +1126,13 @@ action_remote() {
         *)        REMOTE_MODE="toujours" ;;
     esac
     sauver_reglage REMOTE_MODE "$REMOTE_MODE"
-    MSG="Remote Control : $REMOTE_MODE (appliqué aux prochaines sessions/fenêtres)."
+    MSG="$(t 'Remote Control : {1} (appliqué aux prochaines sessions/fenêtres).' "$(t "$REMOTE_MODE")")"
+}
+
+action_langue() {
+    if [ "$LANGUE" = en ]; then LANGUE=fr; else LANGUE=en; fi
+    sauver_reglage LANGUE "$LANGUE"; maj_etat_raccourci
+    MSG="$(t 'Langue changée : {1}' "$LANGUE")"
 }
 
 action_renommer() {   # $1 = session | fenetre
@@ -870,27 +1140,27 @@ action_renommer() {   # $1 = session | fenetre
     (( ${#ITEMS[@]} == 0 )) && return
     IFS='|' read -r s i w _ <<< "${ITEMS[$SEL]}"
     printf '\n\e[?25h'
-    if [ "$1" = session ]; then read -e -r -p "  Nouveau nom de la session (vide = annuler) : " -i "$s" nv
-    else read -e -r -p "  Nouveau nom de la fenêtre (vide = annuler) : " -i "$w" nv; fi
+    if [ "$1" = session ]; then read -e -r -p "$(t '  Nouveau nom de la session (vide = annuler) : ')" -i "$s" nv
+    else read -e -r -p "$(t '  Nouveau nom de la fenêtre (vide = annuler) : ')" -i "$w" nv; fi
     printf '\e[?25l'
-    if [ -z "$nv" ]; then MSG="Annulé."; return; fi
-    if [[ "$nv" == *[.:\|]* ]]; then MSG="Caractères interdits dans un nom : . : |"; return; fi
+    if [ -z "$nv" ]; then MSG="$(t 'Annulé.')"; return; fi
+    if [[ "$nv" == *[.:\|]* ]]; then MSG="$(t 'Caractères interdits dans un nom : . : |')"; return; fi
     if [ "$1" = session ]; then
-        [ "$nv" = "$s" ] && { MSG="Annulé."; return; }
-        if tmux has-session -t "=$nv" 2>/dev/null; then MSG="La session '$nv' existe déjà."; return; fi
-        tmux rename-session -t "=$s" "$nv" || { MSG="Échec du renommage."; return; }
+        [ "$nv" = "$s" ] && { MSG="$(t 'Annulé.')"; return; }
+        if tmux has-session -t "=$nv" 2>/dev/null; then MSG="$(t 'La session '\''{1}'\'' existe déjà.' "$nv")"; return; fi
+        tmux rename-session -t "=$s" "$nv" || { MSG="$(t 'Échec du renommage.')"; return; }
         d=$(awk -F'|' -v s="$s" '$1 == s {print $2}' "$REGISTRE" 2>/dev/null)
         if [ -n "$d" ]; then reg_retirer "$s"; reg_ajouter "$nv" "$d"; fi
-        MSG="Session renommée en '$nv'."
+        MSG="$(t 'Session renommée en '\''{1}'\''.' "$nv")"
     else
-        tmux rename-window -t "=$s:$i" "$nv" && MSG="Fenêtre renommée en '$nv'."
+        tmux rename-window -t "=$s:$i" "$nv" && MSG="$(t 'Fenêtre renommée en '\''{1}'\''.' "$nv")"
     fi
 }
 
 # Rouvre les sessions du registre qui n'existent plus (conversation reprise avec --continue)
 action_restaurer() {
     local s d n=0 out idx wid mode
-    if [ ! -s "$REGISTRE" ]; then MSG="Rien à rouvrir."; return; fi
+    if [ ! -s "$REGISTRE" ]; then MSG="$(t 'Rien à rouvrir.')"; return; fi
     while IFS='|' read -r s d; do
         [ -d "$d" ] || continue
         tmux has-session -t "=$s" 2>/dev/null && continue
@@ -900,7 +1170,7 @@ action_restaurer() {
         lancer_claude "$wid" "$s-1" "$mode" noask
         n=$((n + 1))
     done < "$REGISTRE"
-    MSG="$n session(s) rouverte(s)."
+    MSG="$(t '{1} session(s) rouverte(s).' "$n")"
 }
 
 # ---------- Fermeture propre : Claude sauvegarde, puis on ferme ----------
@@ -915,7 +1185,7 @@ attendre_claude() {
         if [ "$st" = "travaille" ]; then vu=1; calme=0
         elif (( vu )); then calme=$(( calme + 1 )); (( calme >= 2 )) && { printf '\r\e[K'; return 0; }
         elif (( t >= 20 )); then printf '\r\e[K'; return 0; fi   # jamais vu au travail : la vérification du résultat tranchera
-        printf '\r  Claude travaille… %ss  (Échap = abandonner)\e[K' "$t"
+        printf "$(t '\r  Claude travaille… %ss  (Échap = abandonner)\e[K')" "$t"
     done
     printf '\r\e[K'; return 1
 }
@@ -930,38 +1200,38 @@ sauvegarder_fenetre() {
     st=$(etat_claude "$s" "$i" "$cmd")
     if [ "$st" = "—" ]; then
         case "$cmd" in
-            bash|zsh|sh|fish|dash) printf '  %s:%s — Claude ne tourne pas, rien à sauvegarder.\n' "$s" "$i"; return 0 ;;
-            *) MSG="Commande inconnue '$cmd' dans $s:$i : fenêtre laissée ouverte."; return 1 ;;
+            bash|zsh|sh|fish|dash) printf "$(t '  %s:%s — Claude ne tourne pas, rien à sauvegarder.\n')" "$s" "$i"; return 0 ;;
+            *) MSG="$(t 'Commande inconnue '\''{1}'\'' dans {2}:{3} : fenêtre laissée ouverte.' "$cmd" "$s" "$i")"; return 1 ;;
         esac
     fi
-    if [ "$st" = "travaille" ]; then MSG="Claude travaille encore dans $s:$i : attends qu'il ait fini."; return 1; fi
-    if [ "$st" = "approbation" ]; then MSG="Une demande d'approbation attend une réponse dans $s:$i : réponds-y d'abord."; return 1; fi
+    if [ "$st" = "travaille" ]; then MSG="$(t 'Claude travaille encore dans {1}:{2} : attends qu'\''il ait fini.' "$s" "$i")"; return 1; fi
+    if [ "$st" = "approbation" ]; then MSG="$(t 'Une demande d'\''approbation attend une réponse dans {1}:{2} : réponds-y d'\''abord.' "$s" "$i")"; return 1; fi
     if [ "$mode" != notes ] && ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
-        MSG="$dir n'est pas un dépôt git."; return 1
+        MSG="$(t '{1} n'\''est pas un dépôt git.' "$dir")"; return 1
     fi
-    enc="Ne commite jamais de secrets (.env, clés, jetons)."
+    enc="$(t 'Ne commite jamais de secrets (.env, clés, jetons).')"
     case "$mode" in
-        notes)  consigne="La session va être fermée. Écris (ou mets à jour) le fichier $dir/NOTES.md avec l'essentiel pour reprendre plus tard : ce qui est fait, ce qui reste à faire, décisions prises, fichiers touchés, points d'attention. Réponds FINI quand c'est écrit." ;;
-        git)    consigne="La session va être fermée. 1) Écris (ou mets à jour) le fichier $dir/NOTES.md avec l'essentiel pour reprendre plus tard : fait, reste à faire, décisions, fichiers touchés, points d'attention. 2) Fais un commit de tout le travail avec un message clair, puis git push. $enc Si le push échoue, explique pourquoi. Réponds FINI." ;;
-        commit) consigne="Fais un commit de tout le travail en cours avec un message clair, puis git push. $enc Si le push échoue, explique pourquoi. Réponds FINI." ;;
+        notes)  consigne="$(t 'La session va être fermée. Écris (ou mets à jour) le fichier {1}/NOTES.md avec l'\''essentiel pour reprendre plus tard : ce qui est fait, ce qui reste à faire, décisions prises, fichiers touchés, points d'\''attention. Réponds FINI quand c'\''est écrit.' "$dir")" ;;
+        git)    consigne="$(t 'La session va être fermée. 1) Écris (ou mets à jour) le fichier {1}/NOTES.md avec l'\''essentiel pour reprendre plus tard : fait, reste à faire, décisions, fichiers touchés, points d'\''attention. 2) Fais un commit de tout le travail avec un message clair, puis git push. {2} Si le push échoue, explique pourquoi. Réponds FINI.' "$dir" "$enc")" ;;
+        commit) consigne="$(t 'Fais un commit de tout le travail en cours avec un message clair, puis git push. {1} Si le push échoue, explique pourquoi. Réponds FINI.' "$enc")" ;;
     esac
     marker=$(mktemp)
-    printf '  %s:%s — consigne envoyée à Claude…\n' "$s" "$i"
+    printf "$(t '  %s:%s — consigne envoyée à Claude…\n')" "$s" "$i"
     tmux send-keys -t "$tgt" -l -- "$consigne"; sleep 0.4; tmux send-keys -t "$tgt" Enter
     attendre_claude "$s" "$i" 180; rc=$?
     case $rc in
-        1) MSG="Pas de fin détectée dans $s:$i (délai ou permission en attente) : fenêtre laissée ouverte."; ok=0 ;;
-        2) MSG="Abandonné : fenêtre $s:$i laissée ouverte."; ok=0 ;;
+        1) MSG="$(t 'Pas de fin détectée dans {1}:{2} (délai ou permission en attente) : fenêtre laissée ouverte.' "$s" "$i")"; ok=0 ;;
+        2) MSG="$(t 'Abandonné : fenêtre {1}:{2} laissée ouverte.' "$s" "$i")"; ok=0 ;;
     esac
     # Vérification : on ne ferme que si le résultat est bien là
     if (( ok )) && [ "$mode" != commit ] && ! { [ -f "$dir/NOTES.md" ] && [ "$dir/NOTES.md" -nt "$marker" ]; }; then
-        MSG="NOTES.md n'a pas été écrit dans $dir : fenêtre laissée ouverte."; ok=0
+        MSG="$(t 'NOTES.md n'\''a pas été écrit dans {1} : fenêtre laissée ouverte.' "$dir")"; ok=0
     fi
     if (( ok )) && [ "$mode" != notes ]; then
         if [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
-            MSG="Des fichiers ne sont pas commités dans $dir : fenêtre laissée ouverte."; ok=0
+            MSG="$(t 'Des fichiers ne sont pas commités dans {1} : fenêtre laissée ouverte.' "$dir")"; ok=0
         elif git -C "$dir" status -sb 2>/dev/null | head -n1 | grep -q 'ahead'; then
-            MSG="Commit fait mais pas poussé ($dir) : fenêtre laissée ouverte."; ok=0
+            MSG="$(t 'Commit fait mais pas poussé ({1}) : fenêtre laissée ouverte.' "$dir")"; ok=0
         fi
     fi
     rm -f "$marker"
@@ -985,41 +1255,42 @@ fermer_propre() {
     IFS='|' read -r s i w _ _ _ _ ty <<< "${ITEMS[$SEL]}"
     [ "$ty" = S ] && cible=session || cible=fenetre
     if [ "$mode" != notes ] && [ "$mode" != rien ]; then
-        confirmer "Commit + push du projet de '$s' ?" || { MSG="Annulé."; return; }
+        confirmer "$(t 'Commit + push du projet de '\''{1}'\'' ?' "$s")" || { MSG="$(t 'Annulé.')"; return; }
     fi
     printf '\e[2J\e[H\n  %sFermeture propre%s\n\n' "$BOLD$CYAN" "$RST"
     printf '\e[?25l'
     if [ "$cible" = fenetre ]; then
         sauvegarder_fenetre "$s" "$i" "$mode" || return
-        (( fermer )) || { MSG="Fait pour $s:$i."; return; }
+        (( fermer )) || { MSG="$(t 'Fait pour {1}:{2}.' "$s" "$i")"; return; }
         quitter_claude "$s" "$i"
-        tmux kill-window -t "=$s:$i" && MSG="Sauvegardé et fermé : fenêtre '$w'."
+        tmux kill-window -t "=$s:$i" && MSG="$(t 'Sauvegardé et fermé : fenêtre '\''{1}'\''.' "$w")"
         tmux has-session -t "=$s" 2>/dev/null || reg_retirer "$s"
     else
         while read -r idx; do
             sauvegarder_fenetre "$s" "$idx" "$mode" || return
             (( fermer )) && quitter_claude "$s" "$idx"
         done < <(tmux list-windows -t "=$s" -F '#{window_index}')
-        (( fermer )) || { MSG="Fait pour la session '$s'."; return; }
-        tmux kill-session -t "=$s" && reg_retirer "$s" && MSG="Sauvegardé et fermé : session '$s'."
+        (( fermer )) || { MSG="$(t 'Fait pour la session '\''{1}'\''.' "$s")"; return; }
+        tmux kill-session -t "=$s" && reg_retirer "$s" && MSG="$(t 'Sauvegardé et fermé : session '\''{1}'\''.' "$s")"
     fi
 }
 
 # Sous-menu Réglages
 action_reglages() {
     local pd="$PROJETS_DIR"; (( ${#pd} > 28 )) && pd="…${pd: -27}"
-    CH_K=(m c t b a h)
-    CH_L=("Remote Control" "Dossier des projets" "Raccourci Ctrl+b m" "Barre d'onglets" "Alertes d'approbation" "Aide-mémoire tmux")
-    CH_D=("$REMOTE_MODE" "$pd" "${ETAT_PLAIN//[✔]/ok}" "$BARRE" "$VEILLE" "")
-    CH_C=("$VERT" "$GRIS" "$GRIS" "$VERT" "$VERT" "")
+    CH_K=(m c t b a l h)
+    CH_L=("Remote Control" "$(t 'Dossier des projets')" "$(t 'Raccourci Ctrl+b m')" "$(t "Barre d'onglets")" "$(t "Alertes d'approbation")" "Langue / Language" "$(t 'Aide-mémoire tmux')")
+    CH_D=("$(t "$REMOTE_MODE")" "$pd" "${ETAT_PLAIN//[✔]/ok}" "$(t "$BARRE")" "$(t "$VEILLE")" "$([ "$LANGUE" = en ] && echo English || echo Français)" "")
+    CH_C=("$VERT" "$GRIS" "$GRIS" "$VERT" "$VERT" "$VERT" "")
     CH_DEF=0
-    dialogue "Réglages" "Touchez un réglage pour le changer" || return
+    dialogue "$(t 'Réglages')" "$(t 'Touchez un réglage pour le changer')" || return
     case "$REPONSE" in
         m) action_remote ;;
-        c) printf '\\e[2J\\e[H'; configurer_projets && MSG="Dossier des projets : $PROJETS_DIR" ;;
+        c) printf '\e[2J\e[H'; configurer_projets && MSG="$(t 'Dossier des projets : {1}' "$PROJETS_DIR")" ;;
         t) installer_raccourci ;;
         a) action_veille ;;
         b) action_barre ;;
+        l) action_langue ;;
         h) aide_memoire ;;
     esac
 }
@@ -1033,6 +1304,36 @@ action_renommer_ligne() {
 }
 
 # Fermeture sans sauvegarde de la ligne sélectionnée (session entière ou fenêtre)
+# dialogue_fermer : choix de fermeture (boîte cliquable) pour la ligne visée ; renvoie 0 si une action a été lancée
+dialogue_fermer() {
+    local s i w ty ks k
+    (( ${#ITEMS[@]} == 0 )) && return 1
+    IFS='|' read -r s i w _ _ _ _ ty <<< "${ITEMS[$SEL]}"
+    ks=$SEL
+    for k in "${!ITEMS[@]}"; do
+        IFS='|' read -r _ _ _ _ _ _ _ t2 <<< "${ITEMS[$k]}"; [ "$t2" = S ] && [ "${ITEMS[$k]%%|*}" = "$s" ] && ks=$k
+    done
+    CH_K=(); CH_L=(); CH_D=(); CH_C=(); CH_DEF=0
+    if [ "$ty" != S ]; then
+        CH_K+=(1 2 3); CH_L+=("$(t 'Fenêtre : notes seules')" "$(t 'Fenêtre : notes + push')" "$(t 'Fenêtre : sans sauver')"); CH_D+=("" "$(t 'conseillé')" ""); CH_C+=("" "$VERT" "")
+        CH_DEF=1
+    fi
+    CH_K+=(4 5 g Z); CH_L+=("$(t 'Session : notes + push')" "$(t 'Session : sans sauver')" "$(t 'Commit + push seul')" "$(t 'Tout fermer')")
+    CH_D+=("" "" "$(t 'sans fermer')" "$(t 'toutes les sessions')"); CH_C+=("" "" "" "$ROUGE")
+    [ "$ty" = S ] && CH_DEF=0
+    dialogue "$(t 'Fermer')" "$(t '{1} · session {2}' "${w:-$s}" "$s")" || { MSG="$(t 'Annulé.')"; return 1; }
+    case "$REPONSE" in
+        1) fermer_propre notes 1 ;;
+        2) fermer_propre git 1 ;;
+        3) action_fermer_ligne ;;
+        4) SEL=$ks; fermer_propre git 1 ;;
+        5) SEL=$ks; action_fermer_ligne ;;
+        g) fermer_propre commit 0 ;;
+        Z) action_fermer_tout ;;
+    esac
+    return 0
+}
+
 action_fermer_ligne() {
     local ty
     IFS='|' read -r _ _ _ _ _ _ _ ty <<< "${ITEMS[$SEL]}"
@@ -1043,7 +1344,7 @@ action_fermer_ligne() {
 # « fantôme » dans la liste) et attend jusqu'à 10 s qu'ils soient sortis ; ceux qui restent seront tués par la fermeture.
 quitter_claudes() {
     local t cmd n=0 vivants
-    printf '\n  %sArrêt de Claude…%s\n' "$DIM" "$RST"
+    printf "$(t '\n  %sArrêt de Claude…%s\n')" "$DIM" "$RST"
     for t in "$@"; do
         cmd=$(tmux display-message -p -t "=$t" '#{pane_current_command}' 2>/dev/null)
         case "$cmd" in claude|node|[0-9]*) tmux send-keys -t "=$t" Escape; sleep 0.3; tmux send-keys -t "=$t" "/exit" Enter ;; esac
@@ -1062,12 +1363,12 @@ action_fermer_fenetre() {
     local s i w
     (( ${#ITEMS[@]} == 0 )) && return
     IFS='|' read -r s i w _ <<< "${ITEMS[$SEL]}"
-    if confirmer "Fermer la fenêtre '$w' de la session '$s' ?"; then
+    if confirmer "$(t 'Fermer la fenêtre '\''{1}'\'' de la session '\''{2}'\'' ?' "$w" "$s")"; then
         quitter_claudes "$s:$i"
-        if tmux kill-window -t "=$s:$i" 2>/dev/null; then MSG="Fenêtre '$w' fermée."; else MSG="Fenêtre '$w' déjà fermée."; fi
+        if tmux kill-window -t "=$s:$i" 2>/dev/null; then MSG="$(t 'Fenêtre '\''{1}'\'' fermée.' "$w")"; else MSG="$(t 'Fenêtre '\''{1}'\'' déjà fermée.' "$w")"; fi
         tmux has-session -t "=$s" 2>/dev/null || reg_retirer "$s"
     else
-        MSG="Annulé."
+        MSG="$(t 'Annulé.')"
     fi
 }
 
@@ -1075,26 +1376,26 @@ action_fermer_session() {
     local s extra=""
     (( ${#ITEMS[@]} == 0 )) && return
     IFS='|' read -r s _ <<< "${ITEMS[$SEL]}"
-    [ "$s" = "$CUR_S" ] && extra=" (c'est ta session actuelle)"
-    if confirmer "Fermer la session '$s' et tout ce qui y tourne${extra} ?"; then
+    [ "$s" = "$CUR_S" ] && extra="$(t ' (c'\''est ta session actuelle)')"
+    if confirmer "$(t 'Fermer la session '\''{1}'\'' et tout ce qui y tourne{2} ?' "$s" "${extra}")"; then
         local -a cibles; mapfile -t cibles < <(tmux list-windows -t "=$s" -F "$s:#{window_index}" 2>/dev/null)
         quitter_claudes "${cibles[@]}"
-        tmux kill-session -t "=$s" 2>/dev/null; MSG="Session '$s' fermée."; reg_retirer "$s"
+        tmux kill-session -t "=$s" 2>/dev/null; MSG="$(t 'Session '\''{1}'\'' fermée.' "$s")"; reg_retirer "$s"
     else
-        MSG="Annulé."
+        MSG="$(t 'Annulé.')"
     fi
 }
 
 action_fermer_tout() {
     (( ${#ITEMS[@]} == 0 )) && return
-    if confirmer "Tout fermer : TOUTES les sessions et tout ce qui y tourne (Claude inclus) ?"; then
+    if confirmer "$(t 'Tout fermer : TOUTES les sessions et tout ce qui y tourne (Claude inclus) ?')"; then
         local -a cibles; mapfile -t cibles < <(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null)
         quitter_claudes "${cibles[@]}"
         tmux kill-server 2>/dev/null
         : > "$REGISTRE" 2>/dev/null
-        MSG="Toutes les sessions ont été fermées."
+        MSG="$(t 'Toutes les sessions ont été fermées.')"
     else
-        MSG="Annulé."
+        MSG="$(t 'Annulé.')"
     fi
 }
 
@@ -1114,39 +1415,39 @@ aide_ligne() {
 
 aide_memoire() {
     printf '\e[2J\e[H'
-    printf '\n  %s=== Aide-mémoire tmux ===%s\n' "$BOLD$CYAN" "$RST"
-    printf '  %sRappel : appuie sur Ctrl+b, RELÂCHE, puis sur la touche suivante.%s\n' "$JAUNE" "$RST"
-    printf '  %sChaque session/fenêtre créée ici lance : %s %s <projet>-<n>%s\n' "$DIM" "$CLAUDE_BIN" "$CLAUDE_OPTS" "$RST"
+    printf "$(t '\n  %s=== Aide-mémoire tmux ===%s\n')" "$BOLD$CYAN" "$RST"
+    printf "$(t '  %sRappel : appuie sur Ctrl+b, RELÂCHE, puis sur la touche suivante.%s\n')" "$JAUNE" "$RST"
+    printf "$(t '  %sChaque session/fenêtre créée ici lance : %s %s <projet>-<n>%s\n')" "$DIM" "$CLAUDE_BIN" "$CLAUDE_OPTS" "$RST"
 
     aide_titre "SESSIONS"
     aide_sep
-    aide_ligne "Ctrl+b  m"        "Ouvrir ce menu (à installer avec t)"
-    aide_ligne "Ctrl+b  s"        "Liste des sessions (flèches + Entrée)"
-    aide_ligne "Ctrl+b  (  /  )"  "Session précédente / suivante"
-    aide_ligne 'Ctrl+b  $'        "Renommer la session courante"
-    aide_ligne "Ctrl+b  d"        "Détacher (tout continue en arrière-plan)"
+    aide_ligne "Ctrl+b  m"        "$(t 'Ouvrir ce menu (à installer avec t)')"
+    aide_ligne "Ctrl+b  s"        "$(t 'Liste des sessions (flèches + Entrée)')"
+    aide_ligne "Ctrl+b  (  /  )"  "$(t 'Session précédente / suivante')"
+    aide_ligne 'Ctrl+b  $'        "$(t 'Renommer la session courante')"
+    aide_ligne "Ctrl+b  d"        "$(t 'Détacher (tout continue en arrière-plan)')"
     aide_sep
 
-    aide_titre "FENÊTRES"
+    aide_titre "$(t 'FENÊTRES')"
     aide_sep
-    aide_ligne "Ctrl+b  w"        "Arbre de toutes les sessions et fenêtres"
-    aide_ligne "Ctrl+b  c"        "Nouvelle fenêtre (sans Claude)"
-    aide_ligne "Ctrl+b  ,"        "Renommer la fenêtre courante"
-    aide_ligne "Ctrl+b  n  /  p"  "Fenêtre suivante / précédente"
-    aide_ligne "Ctrl+b  0 à 9"    "Aller à la fenêtre n°"
-    aide_ligne "Ctrl+b  &"        "Fermer la fenêtre courante"
-    aide_sep
-
-    aide_titre "PANNEAUX"
-    aide_sep
-    aide_ligne "Ctrl+b  %"        "Diviser gauche / droite"
-    aide_ligne 'Ctrl+b  "'        "Diviser haut / bas"
-    aide_ligne "Ctrl+b  flèches"  "Changer de panneau"
-    aide_ligne "Ctrl+b  z"        "Agrandir / réduire le panneau"
-    aide_ligne "Ctrl+b  x"        "Fermer le panneau"
+    aide_ligne "Ctrl+b  w"        "$(t 'Arbre de toutes les sessions et fenêtres')"
+    aide_ligne "Ctrl+b  c"        "$(t 'Nouvelle fenêtre (sans Claude)')"
+    aide_ligne "Ctrl+b  ,"        "$(t 'Renommer la fenêtre courante')"
+    aide_ligne "Ctrl+b  n  /  p"  "$(t 'Fenêtre suivante / précédente')"
+    aide_ligne "$(t 'Ctrl+b  0 à 9')"    "$(t 'Aller à la fenêtre n°')"
+    aide_ligne "Ctrl+b  &"        "$(t 'Fermer la fenêtre courante')"
     aide_sep
 
-    printf '\n  Appuie sur une touche pour revenir au menu...'
+    aide_titre "$(t PANNEAUX)"
+    aide_sep
+    aide_ligne "Ctrl+b  %"        "$(t 'Diviser gauche / droite')"
+    aide_ligne 'Ctrl+b  "'        "$(t 'Diviser haut / bas')"
+    aide_ligne "$(t 'Ctrl+b  flèches')"  "$(t 'Changer de panneau')"
+    aide_ligne "Ctrl+b  z"        "$(t 'Agrandir / réduire le panneau')"
+    aide_ligne "Ctrl+b  x"        "$(t 'Fermer le panneau')"
+    aide_sep
+
+    printf "$(t '\n  Appuie sur une touche pour revenir au menu...')"
     read -rsn1 _
     printf '\e[2J'
 }
@@ -1225,19 +1526,19 @@ fi_ligne() {
 # Bloc « projet » : dossier, git, NOTES.md
 fi_projet() {
     local dir="$1" br n ab lc nt
-    fi_titre "PROJET"
-    fi_ligne "Dossier" "$dir"
+    fi_titre "$(t 'PROJET')"
+    fi_ligne "$(t 'Dossier')" "$dir"
     if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
         br=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)
         n=$(git -C "$dir" status --porcelain 2>/dev/null | wc -l)
         ab=$(git -C "$dir" status -sb 2>/dev/null | head -n1 | grep -oE '\[.*\]')
-        fi_ligne "Git" "branche $br · $n fichier(s) modifié(s)/non suivi(s)${ab:+ · $ab}"
+        fi_ligne "Git" "$(t 'branche {1} · {2} fichier(s) modifié(s)/non suivi(s){3}' "$br" "$n" "${ab:+ · $ab}")"
         lc=$(git -C "$dir" log -1 --date=format:'%d/%m %Hh%M' --format='%h %s (%cd)' 2>/dev/null)
-        fi_ligne "Dernier commit" "${lc:-aucun}"
+        fi_ligne "$(t 'Dernier commit')" "${lc:-$(t aucun)}"
     else
-        fi_ligne "Git" "pas un dépôt git"
+        fi_ligne "Git" "$(t 'pas un dépôt git')"
     fi
-    if [ -f "$dir/NOTES.md" ]; then nt="présent (modifié le $(date -r "$dir/NOTES.md" '+%d/%m %Hh%M'))"; else nt="absent"; fi
+    if [ -f "$dir/NOTES.md" ]; then nt="$(t 'présent (modifié le {1})' "$(date -r "$dir/NOTES.md" '+%d/%m %Hh%M')")"; else nt="$(t absent)"; fi
     fi_ligne "NOTES.md" "$nt"
 }
 
@@ -1246,37 +1547,37 @@ fi_claude() {
     local s="$1" i="$2" ppid="$3" cmd="$4" dir="$5" p pc rss et args st mdl pct
     st=$(etat_claude "$s" "$i" "$cmd")
     fi_titre "CLAUDE"
-    fi_ligne "État" "$st"
+    fi_ligne "$(t 'État')" "$(t "$st")"
     for p in $(pgrep -P "$ppid" 2>/dev/null); do
         pc=$(ps -o comm= -p "$p" 2>/dev/null)
         case "$pc" in claude|node|[0-9]*)
             read -r rss et < <(ps -o rss=,etimes= -p "$p" 2>/dev/null)
             args=$(ps -o args= -p "$p" 2>/dev/null)
-            fi_ligne "Processus" "pid $p · démarré il y a $(age_txt "${et:-0}") · mémoire $(( ${rss:-0} / 1024 )) Mo"
-            fi_ligne "Commande" "$args"
+            fi_ligne "$(t 'Processus')" "$(t 'pid {1} · démarré il y a {2} · mémoire {3} Mo' "$p" "$(age_txt "${et:-0}")" "$(( ${rss:-0} / 1024 ))")"
+            fi_ligne "$(t 'Commande')" "$args"
             break ;; esac
     done
     conv_info "$dir"
-    fi_titre "CONVERSATION (la plus récente du dossier)"
+    fi_titre "$(t 'CONVERSATION (la plus récente du dossier)')"
     if [ -n "${CV[erreur]}" ]; then fi_ligne "Info" "${CV[erreur]}"
-    elif [ -n "${CV[vide]}" ]; then fi_ligne "Info" "aucune conversation enregistrée"
+    elif [ -n "${CV[vide]}" ]; then fi_ligne "Info" "$(t 'aucune conversation enregistrée')"
     else
-        fi_ligne "Titre" "${CV[titre]:-—}"
-        fi_ligne "Session ID" "${CV[sid]}"
-        fi_ligne "Période" "${CV[debut]} → ${CV[fin]}"
-        fi_ligne "Échanges" "${CV[msgs]} message(s) · ${CV[appels]} appel(s) au modèle"
+        fi_ligne "$(t 'Titre')" "${CV[titre]:-—}"
+        fi_ligne "$(t 'Session ID')" "${CV[sid]}"
+        fi_ligne "$(t 'Période')" "${CV[debut]} → ${CV[fin]}"
+        fi_ligne "$(t 'Échanges')" "$(t '{1} message(s) · {2} appel(s) au modèle' "${CV[msgs]}" "${CV[appels]}")"
         mdl="${CV[modele]}"
-        pct=""; [[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && pct=" (~$(( ${CV[ctx]:-0} * 100 / 1000000 )) % de 1 M)" || pct=" (~$(( ${CV[ctx]:-0} * 100 / 200000 )) % de 200 k, estimation)"
-        fi_ligne "Modèle" "${mdl:-—} · Claude Code ${CV[version]:-?}"
+        pct=""; [[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && pct=" (~$(( ${CV[ctx]:-0} * 100 / 1000000 )) % de 1 M)" || pct="$(t ' (~{1} % de 200 k, estimation)' "$(( ${CV[ctx]:-0} * 100 / 200000 ))")"
+        fi_ligne "$(t 'Modèle')" "${mdl:-—} · Claude Code ${CV[version]:-?}"
         local cp=$(( ${CV[ctx]:-0} * 100 / $([[ "$mdl" == *1m* || "$mdl" == claude-*-5-* ]] && echo 1000000 || echo 200000) )) cb="" cn
         (( cp > 100 )) && cp=100; cn=$(( (cp + 2) / 5 ))
         for (( cb_i = 1; cb_i <= 20; cb_i++ )); do (( cb_i <= cn )) && cb+="█" || cb+="░"; done
-        fi_ligne "Remplissage" "$cb $cp %"
-        fi_ligne "Contexte" "$(ktok "${CV[ctx]:-0}") tokens$pct · sorties cumulées $(ktok "${CV[sortie]:-0}")"
-        fi_ligne "Skills / cmd" "${CV[skills]:-aucun}"
-        fi_ligne "Outils" "${CV[outils]:-aucun}"
-        fi_ligne "Permissions" "${CV[mode]:-—} · Remote Control : $([ "${CV[remote]}" = 1 ] && echo oui || echo non)"
-        fi_titre "UTILISATION GLOBALE (toutes les conversations)"
+        fi_ligne "$(t 'Remplissage')" "$cb $cp %"
+        fi_ligne "$(t Contexte)" "$(t '{1} tokens{2} · sorties cumulées {3}' "$(ktok "${CV[ctx]:-0}")" "$pct" "$(ktok "${CV[sortie]:-0}")")"
+        fi_ligne "Skills / cmd" "${CV[skills]:-$(t aucun)}"
+        fi_ligne "$(t 'Outils')" "${CV[outils]:-$(t aucun)}"
+        fi_ligne "Permissions" "${CV[mode]:-—} · Remote Control : $([ "${CV[remote]}" = 1 ] && t oui || t non)"
+        fi_titre "$(t 'UTILISATION GLOBALE (toutes les conversations)')"
         usage_globale
     fi
 }
@@ -1312,12 +1613,12 @@ PY
 fiche_fenetre() {
     local s="$1" i="$2" cre nwin att np ppid cmd dir sz act w
     IFS='|' read -r cre nwin att np ppid cmd dir sz act w < <(tmux display-message -p -t "=$s:$i" '#{session_created}|#{session_windows}|#{session_attached}|#{window_panes}|#{pane_pid}|#{pane_current_command}|#{pane_current_path}|#{pane_width}x#{pane_height}|#{window_activity}|#{window_name}')
-    printf '\n  %s◆ Fiche · fenêtre %s%s%s (session %s)%s\n' "$BOLD$CYAN" "$RST$BOLD" "$w" "$RST$BOLD$CYAN" "$s" "$RST"
+    printf "$(t '\n  %s◆ Fiche · fenêtre %s%s%s (session %s)%s\n')" "$BOLD$CYAN" "$RST$BOLD" "$w" "$RST$BOLD$CYAN" "$s" "$RST"
     fi_titre "TMUX"
-    fi_ligne "Session" "$s · créée le $(date -d "@$cre" '+%d/%m %Hh%M') · $nwin fenêtre(s) · $att client(s)"
-    fi_ligne "Fenêtre" "n° $i · $w · $np panneau(x) · $sz"
-    fi_ligne "Activité" "il y a $(age_txt $(( $(date +%s) - act )))"
-    fi_ligne "Commande" "$cmd (pid $ppid)"
+    fi_ligne "$(t 'Session')" "$(t '{1} · créée le {2} · {3} fenêtre(s) · {4} client(s)' "$s" "$(date -d "@$cre" '+%d/%m %Hh%M')" "$nwin" "$att")"
+    fi_ligne "$(t 'Fenêtre')" "$(t 'n° {1} · {2} · {3} panneau(x) · {4}' "$i" "$w" "$np" "$sz")"
+    fi_ligne "$(t 'Activité')" "$(t 'il y a {1}' "$(age_txt $(( $(date +%s) - act )))")"
+    fi_ligne "$(t 'Commande')" "$cmd (pid $ppid)"
     fi_projet "$dir"
     fi_claude "$s" "$i" "$ppid" "$cmd" "$dir"
 }
@@ -1325,26 +1626,26 @@ fiche_fenetre() {
 fiche_session() {
     local s="$1" i="$2" cre nwin att dir idx w cmd ppid d st
     IFS='|' read -r cre nwin att < <(tmux display-message -p -t "=$s:" '#{session_created}|#{session_windows}|#{session_attached}')
-    printf '\n  %s◆ Fiche · session %s%s\n' "$BOLD$CYAN" "$s" "$RST"
-    fi_titre "SESSION"
-    fi_ligne "Nom" "$s"
-    fi_ligne "Créée" "le $(date -d "@$cre" '+%d/%m %Hh%M') · $nwin fenêtre(s) · $att client(s) attaché(s)"
-    fi_titre "FENÊTRES"
+    printf "$(t '\n  %s◆ Fiche · session %s%s\n')" "$BOLD$CYAN" "$s" "$RST"
+    fi_titre "$(t 'SESSION')"
+    fi_ligne "$(t 'Nom')" "$s"
+    fi_ligne "$(t 'Créée')" "$(t 'le {1} · {2} fenêtre(s) · {3} client(s) attaché(s)' "$(date -d "@$cre" '+%d/%m %Hh%M')" "$nwin" "$att")"
+    fi_titre "$(t 'FENÊTRES')"
     while IFS='|' read -r idx w cmd ppid d; do
         st=$(etat_claude "$s" "$idx" "$cmd")
         conv_info "$d"
-        fi_ligne "$idx · $w" "$st · $(ktok "${CV[ctx]:-0}") tokens · ${CV[titre]:-sans conversation}"
+        fi_ligne "$idx · $w" "$(t "$st") · $(ktok "${CV[ctx]:-0}") tokens · ${CV[titre]:-$(t 'sans conversation')}"
         fi_ligne "" "$d"
     done < <(tmux list-windows -t "=$s" -F '#{window_index}|#{window_name}|#{pane_current_command}|#{pane_pid}|#{pane_current_path}')
     dir=$(tmux display-message -p -t "=$s:$i" '#{pane_current_path}' 2>/dev/null)
     fi_projet "${dir:-$HOME}"
-    printf '\n  %sSélectionne une fenêtre (ligne ├ └) puis i pour les détails de sa conversation.%s\n' "$DIM" "$RST"
+    printf "$(t '\n  %sSélectionne une fenêtre (ligne ├ └) puis i pour les détails de sa conversation.%s\n')" "$DIM" "$RST"
 }
 
 # ecran_usage : écran « Utilisation » (contexte de la fenêtre visée, session 5 h, limite hebdomadaire) ; p = fiche détaillée, q = fermer
 ecran_usage() {
     local cols w=30 s i wid ctx=0 win=200000 cp qs qp qr wk wp wr rest m b x y by="" mdl
-    local -a J=(dim. lun. mar. mer. jeu. ven. sam.)
+    local -a J=(dim. lun. mar. mer. jeu. ven. sam.); [ "$LANGUE" = en ] && J=(Sun Mon Tue Wed Thu Fri Sat)
     read -r _ cols < <(stty size 2>/dev/null); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
     (( cols - 6 < w )) && w=$(( cols - 6 ))
     IFS='|' read -r s i _ <<< "${ITEMS[$SEL]}"
@@ -1374,16 +1675,16 @@ PY
     qs=$(quota_lire five_hour); qp=${qs%%|*}; qr=${qs##*|}
     wk=$(quota_lire seven_day); wp=${wk%%|*}; wr=${wk##*|}
     while true; do
-        printf '\e[2J\e[H\n  %s◆ Utilisation%s\n' "$BOLD$CYAN" "$RST"
-        printf '\n  %sFenêtre de contexte%s  %s %% utilisé\n  %s\n  %s%s sur %s jetons%s\n' "$BOLD" "$RST" "$cp" "$(barre_pct "$cp" "$w")" "$GRIS" "$(ktok "$ctx")" "$( ((win == 1000000)) && echo '1 M' || echo '200 k')" "$RST"
+        printf "$(t '\e[2J\e[H\n  %s◆ Utilisation%s\n')" "$BOLD$CYAN" "$RST"
+        printf "$(t '\n  %sFenêtre de contexte%s  %s %% utilisé\n  %s\n  %s%s sur %s jetons%s\n')" "$BOLD" "$RST" "$cp" "$(barre_pct "$cp" "$w")" "$GRIS" "$(ktok "$ctx")" "$( ((win == 1000000)) && echo '1 M' || echo '200 k')" "$RST"
         if [ -n "$qp" ]; then
-            rest=$(( qr - $(date +%s) ))
-            printf '\n  %sSession actuelle%s  %s %% utilisé\n  %s\n  %sRéinitialisation dans %d h %02d min%s\n' "$BOLD" "$RST" "$qp" "$(barre_pct "$qp" "$w")" "$GRIS" $(( rest / 3600 )) $(( rest % 3600 / 60 )) "$RST"
-        else printf '\n  %sSession actuelle : pas encore de données (apparaît après la prochaine réponse de Claude).%s\n' "$GRIS" "$RST"; fi
+            rest=$(( qr - $(date +%s) )); (( qr == 0 )) && rest=0
+            printf "$(t '\n  %sSession actuelle%s  %s %% utilisé\n  %s\n  %sRéinitialisation dans %d h %02d min%s\n')" "$BOLD" "$RST" "$qp" "$(barre_pct "$qp" "$w")" "$GRIS" $(( rest / 3600 )) $(( rest % 3600 / 60 )) "$RST"
+        else printf "$(t '\n  %sSession actuelle : pas encore de données (apparaît après la prochaine réponse de Claude).%s\n')" "$GRIS" "$RST"; fi
         if [ -n "$wp" ]; then
-            printf '\n  %sLimite hebdomadaire%s  %s %% utilisé\n  %s\n  %sRéinitialisation : %s %s%s\n' "$BOLD" "$RST" "$wp" "$(barre_pct "$wp" "$w")" "$GRIS" "${J[$(TZ=${FUSEAU:-UTC} date -d "@$wr" +%w)]}" "$(TZ=${FUSEAU:-UTC} date -d "@$wr" '+%-H h %M')" "$RST"
+            printf "$(t '\n  %sLimite hebdomadaire%s  %s %% utilisé\n  %s\n  %sRéinitialisation : %s %s%s\n')" "$BOLD" "$RST" "$wp" "$(barre_pct "$wp" "$w")" "$GRIS" "${J[$(TZ=${FUSEAU:-UTC} date -d "@$wr" +%w)]}" "$(TZ=${FUSEAU:-UTC} date -d "@$wr" '+%-H h %M')" "$RST"
         fi
-        printf '\n  %s[ p ] Plus de détails%s    %s[ q ] Fermer%s\n' "$BOLD$CYAN" "$RST" "$BOLD$ROUGE" "$RST"
+        printf "$(t '\n  %s[ p ] Plus de détails%s    %s[ q ] Fermer%s\n')" "$BOLD$CYAN" "$RST" "$BOLD$ROUGE" "$RST"
         printf '\e[6n'; IFS='[;' read -rsd R _ by _; by=$(( by - 1 ))      # ligne d'écran des boutons
         printf '\e[?1000h\e[?1006h'; lire_touche 30; printf '\e[?1000l\e[?1006l'
         case "$KEY" in
@@ -1405,9 +1706,9 @@ action_infos() {
     f=$(mktemp)
     if [ "$ty" = S ]; then fiche_session "$s" "$i" > "$f"; else fiche_fenetre "$s" "$i" > "$f"; fi
     if command -v less >/dev/null 2>&1; then
-        less -R -P '  Fiche · q = revenir · ↑↓ = défiler' "$f"
+        less -R -P "$(t '  Fiche · q = revenir · ↑↓ = défiler')" "$f"
     else
-        cat "$f"; printf '\n  Appuie sur une touche… '; read -rsn1 _
+        cat "$f"; printf "$(t '\n  Appuie sur une touche… ')"; read -rsn1 _
     fi
     rm -f "$f"
 }
@@ -1437,10 +1738,10 @@ repondre_approbation() {
 # message_reponse <code> <oui|non> <fenêtre>
 message_reponse() {
     case "$1" in
-        0) [ "$2" = oui ] && echo "Approuvé dans $3." || echo "Refusé dans $3." ;;
-        1) echo "Plus aucune demande en attente dans $3." ;;
-        2) echo "Demande non reconnue dans $3 : réponds directement dans la fenêtre (Entrée)." ;;
-        3) echo "Réponse envoyée dans $3, mais la demande est toujours affichée." ;;
+        0) [ "$2" = oui ] && echo "$(t 'Approuvé dans {1}.' "$3")" || echo "$(t 'Refusé dans {1}.' "$3")" ;;
+        1) echo "$(t 'Plus aucune demande en attente dans {1}.' "$3")" ;;
+        2) echo "$(t 'Demande non reconnue dans {1} : réponds directement dans la fenêtre (Entrée).' "$3")" ;;
+        3) echo "$(t 'Réponse envoyée dans {1}, mais la demande est toujours affichée.' "$3")" ;;
     esac
 }
 
@@ -1449,12 +1750,12 @@ action_repondre() {
     local rep="$1" s i w ty st cmd l q
     (( ${#ITEMS[@]} == 0 )) && return
     IFS='|' read -r s i w _ _ _ st ty <<< "${ITEMS[$SEL]}"
-    if [ "$ty" = S ]; then MSG="Place le curseur sur la fenêtre qui attend (ligne ├ └)."; return; fi
-    if [ "$st" != approbation ]; then MSG="Aucune demande en attente dans $w."; return; fi
-    printf '\e[2J\e[H\n  %s⚠ Demande en attente%s  %s%s%s (session %s)\n\n' "$ROUGE$BOLD" "$RST" "$BOLD" "$w" "$RST" "$s"
+    if [ "$ty" = S ]; then MSG="$(t 'Place le curseur sur la fenêtre qui attend (ligne ├ └).')"; return; fi
+    if [ "$st" != approbation ]; then MSG="$(t 'Aucune demande en attente dans {1}.' "$w")"; return; fi
+    printf "$(t '\e[2J\e[H\n  %s⚠ Demande en attente%s  %s%s%s (session %s)\n\n')" "$ROUGE$BOLD" "$RST" "$BOLD" "$w" "$RST" "$s"
     while IFS= read -r l; do printf '  %s\n' "${l:0:100}"; done < <(extrait_lignes "$s" "$i")
-    [ "$rep" = oui ] && q="Approuver (option 1 : Yes) ?" || q="Refuser (Échap) ?"
-    confirmer "$q" || { MSG="Annulé."; return; }
+    [ "$rep" = oui ] && q="$(t 'Approuver (option 1 : Yes) ?')" || q="$(t 'Refuser (Échap) ?')"
+    confirmer "$q" || { MSG="$(t 'Annulé.')"; return; }
     repondre_approbation "$s" "$i" "$rep"; MSG=$(message_reponse $? "$rep" "$w")
 }
 
@@ -1463,18 +1764,18 @@ action_repondre() {
 alerte() {
     local s="$1" i="$2" w l
     w=$(tmux display-message -p -t "=$s:$i" '#{window_name}' 2>/dev/null)
-    printf '\e[?25l\n  %s⚠ Approbation demandée%s  %s%s%s (session %s)\n\n' "$ROUGE$BOLD" "$RST" "$BOLD" "$w" "$RST" "$s"
+    printf "$(t '\e[?25l\n  %s⚠ Approbation demandée%s  %s%s%s (session %s)\n\n')" "$ROUGE$BOLD" "$RST" "$BOLD" "$w" "$RST" "$s"
     while IFS= read -r l; do printf '  %s\n' "${l:0:86}"; done < <(extrait_lignes "$s" "$i")
     # Compte à rebours : les touches sont avalées pour qu'une frappe en cours ne réponde pas par erreur
     local fin rest
     fin=$(( ${EPOCHREALTIME/./} / 1000 + 2500 ))
     while :; do
         rest=$(( fin - ${EPOCHREALTIME/./} / 1000 )); (( rest <= 0 )) && break
-        printf '\r  %s⏳ Réponse possible dans %s s — les touches sont ignorées%s\e[K' "$JAUNE" "$(( (rest + 999) / 1000 ))" "$RST"
+        printf "$(t '\r  %s⏳ Réponse possible dans %s s — les touches sont ignorées%s\e[K')" "$JAUNE" "$(( (rest + 999) / 1000 ))" "$RST"
         read -rsN100 -t 0.2 _
     done
     while read -rsn1 -t 0.05 _; do :; done
-    printf '\r\e[K  %sa%s approuver · %sd%s refuser · %s↵%s aller dans la fenêtre · %sÉchap%s ignorer ' "$VERT$BOLD" "$RST" "$ROUGE$BOLD" "$RST" "$CYAN$BOLD" "$RST" "$CYAN$BOLD" "$RST"
+    printf "$(t '\r\e[K  %sa%s approuver · %sd%s refuser · %s↵%s aller dans la fenêtre · %sÉchap%s ignorer ')" "$VERT$BOLD" "$RST" "$ROUGE$BOLD" "$RST" "$CYAN$BOLD" "$RST" "$CYAN$BOLD" "$RST"
     lire_touche
     case "$KEY" in
         "") tmux select-window -t "=$s:$i" 2>/dev/null; tmux switch-client -t "=$s" 2>/dev/null ;;
@@ -1515,11 +1816,12 @@ remote_dot() {
 
 # mini_barre <pct> : MINI = 4 cases colorées + pourcentage, pour la barre d'état tmux
 mini_barre() {
-    local p=$1 n f b="" c=colour78
+    local p=$1 w=${2:-4} n f b="" e="" c=colour78
     (( p >= 60 )) && c=colour220; (( p >= 85 )) && c=colour196
-    n=$(( (p * 4 + 50) / 100 ))
-    for (( f = 1; f <= 4; f++ )); do (( f <= n )) && b+="▰" || b+="▱"; done
-    MINI="#[fg=$c]$b#[fg=colour245]$p%"
+    n=$(( (p * w + 50) / 100 ))
+    # ━ ─ (box drawing) : largeur 1 partout ; ▰▱ s'affichaient sur 2 colonnes sur mobile → la ligne 2 débordait sur une 3e ligne
+    for (( f = 1; f <= w; f++ )); do (( f <= n )) && b+="━" || e+="─"; done
+    MINI="#[fg=$c]$b#[fg=colour238]$e#[fg=colour245]$p%"
 }
 
 # remote_fenetres : pose sur chaque fenêtre @remote=oui|non (bridgeSessionId dans ~/.claude/sessions/<pid>.json) et @ctxb
@@ -1534,7 +1836,7 @@ for f in glob.glob(h + '/sessions/*.json'):
         e = json.load(open(f))
         if not (os.path.isdir('/proc/%s' % e['pid']) and e.get('tmux')): continue
         w = e['tmux'].split(':')[1].split('.')[0]
-        pct = -1
+        pct = 0          # conversation vide : pas encore de tokens
         t = '%s/projects/%s/%s.jsonl' % (h, re.sub('[^A-Za-z0-9]', '-', e.get('cwd', '')), e.get('sessionId'))
         if os.path.exists(t):
             with open(t, 'rb') as fh:
@@ -1559,8 +1861,9 @@ PY
         r=non; pct=-1
         v=$(grep -m1 "^$w " <<< "$out"); [ -n "$v" ] && read -r _ r pct <<< "$v"
         tmux set -w -t "$w" @remote "$r" 2>/dev/null
-        if (( pct < 0 )); then tmux set -wu -t "$w" @ctxb 2>/dev/null; continue; fi
+        if (( pct < 0 )); then tmux set -wu -t "$w" @ctxb 2>/dev/null; tmux set -wu -t "$w" @ctxw 2>/dev/null; continue; fi
         mini_barre "$pct"; tmux set -w -t "$w" @ctxb "#[fg=colour245]C$MINI" 2>/dev/null
+        mini_barre "$pct" 6; tmux set -w -t "$w" @ctxw "#[fg=colour245]Ctx $MINI" 2>/dev/null
     done < <(tmux list-windows -a -F '#{window_id}' 2>/dev/null)
 }
 
@@ -1569,8 +1872,10 @@ quota_lire() {
     python3 -I - "$1" <<'PY' 2>/dev/null
 import json, os, sys, time
 try:
-    q = json.load(open(os.path.expanduser('~/.config/tm/quota.json')))[sys.argv[1]]
-    if q['resets_at'] > time.time(): print('%d|%d' % (round(q['used_percentage']), q['resets_at']))
+    d = json.load(open(os.path.expanduser('~/.config/tm/quota.json')))
+    q = d.get(sys.argv[1])
+    if q is None and sys.argv[1] == 'five_hour' and 'seven_day' in d: print('0|0')     # fenêtre de 5 h pas encore entamée
+    elif q and q['resets_at'] > time.time(): print('%d|%d' % (round(q['used_percentage']), q['resets_at']))
 except Exception: pass
 PY
 }
@@ -1598,6 +1903,10 @@ barre_indic() {
     remote_fenetres
     local qs qp qb; qs=$(quota_lire five_hour); qp=${qs%%|*}
     if [ -n "$qp" ]; then mini_barre "$qp"; qb="#[fg=colour245]S$MINI"; else qb=""; fi
+    local qw="" ws wp; ws=$(quota_lire seven_day); wp=${ws%%|*}
+    [ -n "$qp" ] && { mini_barre "$qp" 6; qw="#[fg=colour245]Sess $MINI"; }
+    [ -n "$wp" ] && { mini_barre "$wp" 6; qw+="  #[fg=colour245]$(t Sem) $MINI"; }
+    [ "$BAR_QW" = "$qw" ] || { if [ -n "$qw" ]; then tmux set -g @quotaw "$qw" 2>/dev/null; else tmux set -gu @quotaw 2>/dev/null; fi; BAR_QW="$qw"; }
     [ "$BAR_Q" = "$qb" ] || { if [ -n "$qb" ]; then tmux set -g @quota "$qb" 2>/dev/null; else tmux set -gu @quota 2>/dev/null; fi; BAR_Q="$qb"; }
     if [ "$BAR_H" != "$h" ]; then tmux set -g @heure "$h" 2>/dev/null; BAR_H="$h"; fi
     if [ "$BAR_REM" != "$rem" ]; then tmux set -g @rem "$rem" 2>/dev/null; tmux set -g @rem_c "$(remote_dot)" 2>/dev/null; BAR_REM="$rem"; fi
@@ -1644,30 +1953,34 @@ aller_global() {
 # niveau 0 = tout ; 1 = sans la charge CPU/RAM ; 2 = sans la charge, l'indicateur Remote et l'heure (manque de place)
 barre_formats() {
     local lvl="$1" thr="${2:-80}" right ctx
-    right='#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} en attente #[norange]#[default] ,}'
-    (( lvl < 2 )) && right+='#[range=user|remote]#[bg=colour237]#[fg=colour252] Remote #{@rem} #[norange]#[default] '
-    (( lvl < 1 )) && right+='#{?#{e|>=:#{client_width},150},#[fg=colour245]#{@charge}  ,}'
-    (( lvl < 2 )) && right+='#[fg=colour245]#{@heure} #[default] '
-    right+='#[range=user|fen]#[bg=colour238]#[fg=colour255] + fenêtre #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] + session #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] Infos #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255] ✕ Fermer #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
-    ctx='#[fg=colour245] #{s|'"$HOME"'|~|:pane_current_path}  #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
+    local L_fen L_sess L_info L_fermer L_att L_onglet L_f
+    L_fen=$(t '+ fenêtre'); L_sess=$(t '+ session'); L_info=$(t 'Infos'); L_fermer="✕ $(t Fermer)"; L_att=$(t 'en attente')
+    L_onglet=$(t onglet); L_f=$(t fen)
+    [ "$LANGUE" = en ] && { L_fen+=" "; L_info+=" "; L_fermer+=" "; }     # mêmes largeurs qu'en français (les touches [c] [C]… sont alignées dessous)
+    right='#{?#{@appr},#[range=user|appr]#[bg=colour160]#[fg=colour231]#[bold] ⚠ #{@appr} '"$L_att"' #[norange]#[default] ,}'
+    right+='#[range=user|fen]#[bg=colour238]#[fg=colour255] '"$L_fen"' #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255] '"$L_sess"' #[norange]#[default] #[range=user|info]#[bg=colour238]#[fg=colour255] '"$L_info"' #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255] '"$L_fermer"' #[norange]#[default] #[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ Menu #[norange]#[default] '
+    right+='#[fg=colour245]#{@heure}#[default]'
+    ctx='#[fg=colour245] #{=/-28/…:#{s|'"$HOME"'|~|:pane_current_path}}  #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
     # Écran étroit (téléphone, < 80 col) : ligne 1 = numéros + nom de l'onglet actif seulement ; ligne 2 = boutons courts
     # (après Ctrl+b : rappel des touches). Chaque client voit la version qui lui convient (tmux compare #{client_width}).
     # Écran étroit (téléphone, < thr col) : on garde le minimum.
     #   ligne 1 = onglets ; ligne 2 = dossier + branche à gauche, « + » et « ☰ » à droite.
     #   « + » remplace la ligne 2 par le choix [+ fenêtre] [+ session] (@plus, expire seul) ; « ☰ » ouvre le menu.
-    local mob ctxc choices plusbtn xbtn menubtn hint
+    local mob ctxc choices plusbtn xbtn fbtn menubtn hint bars
+    bars='#[range=user|ctx]#{?#{@ctxw},#{@ctxw}  ,}#{@quotaw}#[norange]  #{?#{==:#{@remote},oui},#[fg=colour78]R●,#[fg=colour243]R○}#{?#{e|>=:#{client_width},150},  #[fg=colour245]#{@charge},} '
     ctxc='#[fg=colour245] #{=/-14/…:#{s|'"$HOME"'|~|:pane_current_path}} #[fg=colour109]#(git -C "#{pane_current_path}" branch --show-current 2>/dev/null | sed "s/^/⎇ /")'
-    choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  + fenêtre  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  + session  #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255]  ✕ Fermer  #[norange]#[default]'
+    choices='#[range=user|fen]#[bg=colour238]#[fg=colour255]  '"$L_fen"'  #[norange]#[default] #[range=user|sess]#[bg=colour238]#[fg=colour255]  '"$L_sess"'  #[norange]#[default] #[range=user|fermer]#[bg=colour238]#[fg=colour255]  '"$L_fermer"'  #[norange]#[default]'
     plusbtn='#[range=user|plus]#[bg=colour238]#[fg=colour255] + #[norange]#[default] '
+    fbtn='#[range=user|fermer]#[bg=colour160]#[fg=colour255] ✕ #[norange]#[default] '
     xbtn='#[range=user|plusx]#[bg=colour240]#[fg=colour255] ✕ #[norange]#[default] '
     menubtn='#[range=user|menu]#[bg=colour33]#[fg=colour255]#[bold] ☰ #[norange]#[default] '
-    hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]onglet #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]fen #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
+    hint='#[fg=colour245]Ctrl+b ▸ #[fg=colour220]#[bold][1-9]#[nobold]#[fg=colour250]'"$L_onglet"' #[fg=colour220]#[bold][c]#[nobold]#[fg=colour250]'"$L_f"' #[fg=colour220]#[bold][C]#[nobold]#[fg=colour250]ses #[fg=colour220]#[bold][m]#[nobold]#[fg=colour250]menu#[default]'
     mob="#[align=left]#{?client_prefix,$hint,#{?#{@plus},$choices,$ctxc}}#{?#{||:#{client_prefix},#{@plus}},,#[align=right]#[range=user|ctx]#{?#{@ctxb},#{@ctxb} ,}#{?#{@quota},#{@quota} ,}#[norange]#{?#{==:#{@remote},oui},#[fg=colour78]R●,#[fg=colour243]R○} #[default] }"
     # « + » et « ☰ » sont sur la ligne 1, à droite des onglets
-    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c}#[align=right]#{?#{@plus},$xbtn,$plusbtn}$menubtn#[fg=colour245]#{@heure}#[default],#[align=left]#{E:@barre}#[align=right]$right}"
-    tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},$mob,#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx}}"
+    tmux set -g 'status-format[0]' "#{?#{e|<:#{client_width},$thr},#[align=left]#{E:@barre_c}#[align=right]#{?#{@plus},$xbtn,$fbtn$plusbtn}$menubtn#[fg=colour245]#{@heure}#[default],#[align=left]#{E:@barre}#[align=right]$right}"
+    tmux set -g 'status-format[1]' "#{?#{e|<:#{client_width},$thr},$mob,#[align=left]#{?client_prefix,#{E:@hints_l}#[align=right]#{E:@hints_r},$ctx#[align=right]$bars}}"
     tmux set -g status 2
-    BAR_MODE="$lvl|$thr"
+    BAR_MODE="$lvl|$thr|$LANGUE"
 }
 
 # cellc <largeur> <texte> : texte centré dans une cellule de cette largeur
@@ -1747,8 +2060,7 @@ calcul_layout() {
     found=0; ok=0; need=0
     for lvl in 0 1 2; do
         rw=52; (( napp )) && rw=$(( rw + 18 ))
-        (( lvl < 2 )) && rw=$(( rw + 23 ))                     # Remote + heure
-        (( lvl < 1 && c >= 150 )) && rw=$(( rw + 22 ))         # charge CPU/RAM
+        rw=$(( rw + 6 ))                                       # heure
         for (( L = maxl; L >= lo; L-- )); do
             tabs_largeur "$L"
             (( TW + rw + 2 <= c )) && { found=1; break; }
@@ -1757,8 +2069,8 @@ calcul_layout() {
     done
     (( found )) && { ok=1; return; }
     lvl=2
-    for (( L = lo - 1; L >= 5; L-- )); do tabs_largeur "$L"; (( TW + 54 <= c )) && { ok=1; return; }; done
-    L=$(( maxl < 5 ? maxl : 5 )); tabs_largeur "$L"; need=$(( TW + 54 ))
+    for (( L = lo - 1; L >= 5; L-- )); do tabs_largeur "$L"; (( TW + 60 <= c )) && { ok=1; return; }; done
+    L=$(( maxl < 5 ? maxl : 5 )); tabs_largeur "$L"; need=$(( TW + 60 ))
 }
 
 barre_maj() {
@@ -1789,8 +2101,8 @@ barre_maj() {
         calcul_layout "$cw"
     fi
     cwn=$(tmux list-clients -F '#{client_width}' 2>/dev/null | awk -v t="$thr" '$1 < t' | sort -n | head -n1); cwn=${cwn:-50}
-    cwn=$(( cwn - 14 ))                              # place réservée aux boutons « + » et « ☰ » à droite de la ligne 1
-    [ "$BAR_MODE" = "$lvl|$thr" ] || barre_formats "$lvl" "$thr"
+    cwn=$(( cwn - 18 ))                              # place réservée aux boutons « + » et « ☰ » à droite de la ligne 1
+    [ "$BAR_MODE" = "$lvl|$thr|$LANGUE" ] || barre_formats "$lvl" "$thr"
 
     # --- touches à presser (ligne 2 après Ctrl+b), alignées sous chaque onglet et chaque bouton ---
     for (( n = 1; n <= gn; n++ )); do
@@ -1809,7 +2121,7 @@ barre_maj() {
         fi
     done
     # boutons de droite : largeurs 11 + 1 + 11 + 1 + 7 + 1 + 8 + 1 (mêmes que dans barre_formats)
-    hr='#[fg=colour245]Ctrl+b ▸  #[fg=colour220]#[bold]'"$(cellc 11 '[c]') $(cellc 11 '[C]') $(cellc 7 '[I]') $(cellc 10 '[X]') $(cellc 8 '[m]') "'#[nobold]#[default]'
+    hr='#[fg=colour245]Ctrl+b ▸  #[fg=colour220]#[bold]'"$(cellc 11 '[c]') $(cellc 11 '[C]') $(cellc 7 '[I]') $(cellc 10 '[X]') $(cellc 8 '[m]')      "'#[nobold]#[default]'
     if [ "$BAR_HL" != "$hl" ]; then tmux set -g @hints_l "$hl" 2>/dev/null; BAR_HL="$hl"; fi
     [ "$BAR_HR" = "$hr" ] || { tmux set -g @hints_r "$hr" 2>/dev/null; BAR_HR="$hr"; }
 
@@ -1884,7 +2196,7 @@ barre_maj() {
             k=$d; (( d == 10 )) && k=0
             tgt="${TG[$d]}"
             if [ -n "$tgt" ]; then tmux bind-key "$k" switch-client -t "=$tgt" 2>/dev/null
-            else tmux bind-key "$k" display-message "Pas de fenêtre n° $d" 2>/dev/null; fi
+            else tmux bind-key "$k" display-message "$(t 'Pas de fenêtre n° {1}' "$d")" 2>/dev/null; fi
         done
         BAR_KEYS="$keys"
     fi
@@ -1904,10 +2216,10 @@ taille_client() {
 action_barre() {
     if [ "$BARRE" = oui ]; then
         BARRE=non; sauver_reglage BARRE non; barre_retirer
-        MSG="Barre d'onglets : désactivée (réglages tmux d'origine remis)."
+        MSG="$(t 'Barre d'\''onglets : désactivée (réglages tmux d'\''origine remis).')"
     else
         BARRE=oui; sauver_reglage BARRE oui; barre_appliquer; veille_demarrer
-        MSG="Barre d'onglets : activée. Ctrl+b puis le n° de l'onglet (1-9, 0 = 10) saute à la fenêtre, même dans une autre session."
+        MSG="$(t 'Barre d'\''onglets : activée. Ctrl+b puis le n° de l'\''onglet (1-9, 0 = 10) saute à la fenêtre, même dans une autre session.')"
     fi
 }
 
@@ -1967,10 +2279,10 @@ veille_demarrer() {
 action_veille() {
     if [ "$VEILLE" = non ]; then
         VEILLE=oui; sauver_reglage VEILLE oui; veille_demarrer
-        MSG="Alertes d'approbation : activées (popup quand une autre fenêtre demande une réponse)."
+        MSG="$(t 'Alertes d'\''approbation : activées (popup quand une autre fenêtre demande une réponse).')"
     else
         VEILLE=non; sauver_reglage VEILLE non
-        MSG="Alertes d'approbation : désactivées."
+        MSG="$(t 'Alertes d'\''approbation : désactivées.')"
     fi
 }
 
@@ -1984,8 +2296,8 @@ esac
 
 PREMIER=0
 if [ -z "$PROJETS_DIR" ]; then
-    printf '\e[2J\e[H\n  %sBienvenue dans tm !%s Première utilisation : un seul réglage à faire.\n' "$BOLD$CYAN" "$RST"
-    configurer_projets || { echo "  Configuration annulée."; exit 1; }
+    printf "$(t '\e[2J\e[H\n  %sBienvenue dans tm !%s Première utilisation : un seul réglage à faire.\n')" "$BOLD$CYAN" "$RST"
+    configurer_projets || { echo "$(t '  Configuration annulée.')"; exit 1; }
     PREMIER=1
 fi
 maj_etat_raccourci
@@ -2019,7 +2331,7 @@ while true; do
             n) action_nouvelle_session ;;
             i) action_infos; printf '\e[2J\e[H\e[?25h'; exit 0 ;;      # fiche seule, puis on referme le popup
             u) ecran_usage; printf '\e[2J\e[H\e[?25h'; exit 0 ;;
-            f) MODE=fermer ;;
+            f) dialogue_fermer; printf '\e[2J\e[H'; [ -n "$MSG" ] && { printf '\n  %s\n' "$MSG"; sleep 1.5; }; printf '\e[?25h'; exit 0 ;;
         esac
         printf '\e[2J'
     fi
@@ -2078,13 +2390,13 @@ while true; do
         n) action_nouvelle_session; printf '\e[2J' ;;
         e|E) action_renommer_ligne; printf '\e[2J' ;;
         r) action_restaurer; printf '\e[2J' ;;
-        f|x|X) (( N > 0 )) && MODE=fermer ;;
+        f|x|X) dialogue_fermer; printf '\e[2J' ;;
         i|I) action_infos; printf '\e[2J' ;;
         a) action_repondre oui; printf '\e[2J' ;;
         d) action_repondre non; printf '\e[2J' ;;
         o) action_reglages; printf '\e[2J' ;;
         m) action_remote ;;
-        c) printf '\e[2J\e[H'; configurer_projets && MSG="Dossier des projets : $PROJETS_DIR"; printf '\e[2J' ;;
+        c) printf '\e[2J\e[H'; configurer_projets && MSG="$(t 'Dossier des projets : {1}' "$PROJETS_DIR")"; printf '\e[2J' ;;
         w) action_nouvelle_fenetre; printf '\e[2J' ;;
         Z) action_fermer_tout;      printf '\e[2J' ;;
         t|T) installer_raccourci ;;

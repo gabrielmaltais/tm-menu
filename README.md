@@ -1,74 +1,92 @@
-# tm — le menu tmux pour tes sessions Claude Code
+# tm — a tmux menu for your Claude Code sessions
 
-Un seul fichier bash. Une session tmux = un projet, une fenêtre = une conversation Claude.
-`tm` te montre tout d'un coup d'œil, te laisse sauter d'une conversation à l'autre, ferme proprement
-(notes + commit/push) et te prévient quand un Claude attend ta réponse. Pensé clavier **et** toucher (téléphone).
+**English** · [Français](README.fr.md)
 
-![Menu principal](docs/img/desktop-menu.png)
+A single bash file. One tmux session = one project, one window = one Claude conversation.
+`tm` shows everything at a glance, lets you jump between conversations, closes them cleanly
+(notes + commit/push) and warns you when a Claude is waiting for your answer. Built for keyboard **and** touch (phone).
 
-## Ce que ça fait
+![Main menu](docs/img/desktop-menu.png)
 
-- **Tableau en arbre** des sessions et fenêtres : état (ici / attachée / détachée), activité, et ce que fait Claude
-  (travaille, attend, **approbation demandée**).
-- **Création rapide** : `n` nouvelle session (choix du projet, reprise de conversation), `w` nouvelle fenêtre.
-  Chaque fenêtre lance `claude --remote-control` avec un nom daté.
-- **Fermeture propre** : `tm` demande à Claude d'écrire ses notes, vérifie, fait le commit/push, puis ferme.
-- **Alertes d'approbation** : si un Claude que tu ne regardes pas demande une permission, un popup apparaît.
-  Tu approuves (`a`) ou refuses (`d`) sans quitter ce que tu fais.
-- **Barre d'onglets** cliquable : `Ctrl+b 1-9/0` saute à la fenêtre n° N, toutes sessions confondues.
-- **Quotas en direct** : contexte de la fenêtre, session de 5 h, Remote Control actif ou non.
+## What it does
 
-![Popup d'approbation](docs/img/desktop-approbation.png)
+- **Tree view** of sessions and windows: state (here / attached / detached), activity, and what Claude is doing
+  (working, waiting, **approval requested**).
+- **Quick creation**: `n` new session (pick a project, resume a conversation), `w` new window.
+  Each window starts `claude --remote-control` with a dated name.
+- **Clean shutdown**: `tm` asks Claude to write its notes, checks them, commits/pushes, then closes.
+- **Approval alerts**: when a Claude you are not looking at asks for a permission, a popup appears.
+  Approve (`a`) or deny (`d`) without leaving what you are doing.
+- **Clickable tab bar**: `Ctrl+b 1-9/0` jumps to window no. N, across all sessions.
+- **Live quotas**: context window, 5-hour session and weekly limit, plus whether Remote Control is on.
+- **English and French**: switch from the menu (`o` → Language).
 
-## Sur téléphone
+![Approval popup](docs/img/desktop-approbation.png)
 
-La barre s'adapte à l'écran étroit : onglets, dossier et branche git, puis à droite l'état de la fenêtre active.
+## The bar
 
-| Barre | Après `Ctrl+b` | Menu |
+Tabs and buttons on line 1 with the clock at the far right. Line 2 shows the folder, the git branch and,
+on the right, three progress bars (context of the active window, 5-hour session, weekly limit) and the
+Remote Control state of the active window. After `Ctrl+b`, line 2 shows the key under each tab and button.
+
+![Bar](docs/img/desktop-bar.png)
+![Bar after Ctrl+b](docs/img/desktop-ctrlb.png)
+
+## On a phone
+
+The bar adapts to narrow screens: tabs, folder and git branch, then the state of the active window on the right.
+
+| Bar | After `Ctrl+b` | Menu |
 |---|---|---|
-| ![Barre mobile](docs/img/mobile-barre.png) | ![Raccourcis](docs/img/mobile-ctrlb.png) | ![Menu étroit](docs/img/mobile-menu.png) |
+| ![Mobile bar](docs/img/mobile-barre.png) | ![Shortcuts](docs/img/mobile-ctrlb.png) | ![Narrow menu](docs/img/mobile-menu.png) |
 
-`C` = contexte de la fenêtre, `S` = session de 5 h, `R●` = Remote Control actif. Un appui ouvre l'écran **Utilisation** :
+`C` = context of the window, `S` = 5-hour session, `R●` = Remote Control on. Tap them to open the **Usage** screen.
+The red `✕` closes; `+` adds a window or session; `☰` opens the menu.
 
-![Écran Utilisation](docs/img/mobile-usage.png)
+| Usage | Close | Settings |
+|---|---|---|
+| ![Usage screen](docs/img/mobile-usage.png) | ![Close menu](docs/img/mobile-fermer.png) | ![Settings](docs/img/mobile-reglages.png) |
 
-## Installation
+## Install
 
 ```bash
 sudo cp tm /usr/local/bin/tm && sudo chmod +x /usr/local/bin/tm
-tm        # 1er lancement : demande où sont tes projets, installe Ctrl+b m
+tm        # first run: asks where your projects are, installs Ctrl+b m
 ```
 
-Requis : `tmux` ≥ 3.2, `bash` ≥ 5, `claude` dans le PATH. `python3` est conseillé (fiche `i`, barres de contexte).
+Requires `tmux` ≥ 3.2, `bash` ≥ 5 and `claude` in the PATH. `python3` is recommended (details `i`, context bars).
 
-### Quotas de la barre (facultatif)
+The language follows your locale (`fr*` → French, otherwise English). Change it with `o` → *Language*,
+or set `LANGUE=en` / `LANGUE=fr` in `~/.config/tm/config`.
 
-Les pourcentages de forfait (session 5 h, limite hebdomadaire) viennent de la barre d'état de Claude Code :
+### Quotas in the bar (optional)
+
+The plan percentages (5-hour session, weekly limit) come from Claude Code's status line:
 
 ```bash
 mkdir -p ~/.config/tm && cp statusline.sh ~/.config/tm/ && chmod +x ~/.config/tm/statusline.sh
 ```
 
-Puis dans `~/.claude/settings.json` :
+Then in `~/.claude/settings.json`:
 
 ```json
-"statusLine": { "type": "command", "command": "/chemin/vers/.config/tm/statusline.sh" }
+"statusLine": { "type": "command", "command": "/path/to/.config/tm/statusline.sh" }
 ```
 
-Le script n'affiche rien dans Claude et n'envoie rien au modèle : il recopie les quotas dans `~/.config/tm/quota.json`.
-Les chiffres se mettent à jour quand un Claude répond.
+The script prints nothing in Claude and sends nothing to the model: it copies the quotas to `~/.config/tm/quota.json`.
+The numbers refresh whenever a Claude replies.
 
-## Touches
+## Keys
 
-| Touche | Action |
+| Key | Action |
 |---|---|
-| `Ctrl+b m` | ouvre le menu (popup) |
-| `↵` ou n° | rejoindre une fenêtre |
-| `n` / `w` | nouvelle session / nouvelle fenêtre |
-| `f` | fermer (fenêtre, session, tout) |
-| `e` | renommer |
-| `i` | fiche détaillée de la conversation |
-| `o` | réglages (Remote Control, barre, alertes) |
-| `h` | aide · `q` ou Échap quitter |
+| `Ctrl+b m` | open the menu (popup) |
+| `↵` or number | join a window |
+| `n` / `w` | new session / new window |
+| `f` | close (window, session, everything) |
+| `e` | rename |
+| `i` | detailed view of the conversation |
+| `o` | settings (Remote Control, bar, alerts, language) |
+| `h` | help · `q` or Esc to quit |
 
-Config : `~/.config/tm/config`. Détails techniques et historique des choix : [`CLAUDE.md`](CLAUDE.md).
+Config: `~/.config/tm/config`. Technical details and design history (in French): [`CLAUDE.md`](CLAUDE.md).
